@@ -86,8 +86,8 @@ export default function ReincarnationDialog({
               {willRecheck > 0 ? ` ${willRecheck} would be re-checked from this life's runs.` : ''}
             </Alert>
             <Typography variant="caption" color="text.secondary">
-              Completion times are kept; only the checkboxes move to the new life. An earlier time than the recorded
-              one is ignored, because the reincarnation time never moves backwards.
+              Completion times are kept; only the checkboxes move to the new life. An earlier time is ignored if the
+              TR was recorded by hand, but accepted over an auto-detected one so a wrong detection can be fixed.
             </Typography>
           </Stack>
         </DialogContent>
@@ -112,8 +112,8 @@ export default function ReincarnationDialog({
             restarts from this point.
           </Typography>
           <Alert severity="info">
-            Auto-detection only fires on a drop to level 5 or below followed by a level 1-3 quest. Use this for iconic
-            reincarnations (level 15) or Otto&apos;s Box leveling.
+            Auto-detection fires on a drop to level 5 or below followed by a level 1-3 quest, or a drop to level 15
+            followed by any heroic quest. Use this for Otto&apos;s Box leveling or a reincarnation the poller missed.
           </Alert>
           <TextField
             label="Reincarnation time"

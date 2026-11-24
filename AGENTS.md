@@ -282,7 +282,9 @@ calling a change finished.
 - **One omitted character is not a logout.** Hold poller state for one sample, close the
   visit on the second, or a transient gap fabricates a completion.
 - **Writes must be monotonic.** Reset/reincarnation/band timestamps never move backwards;
-  return the effective time and use it for the derived writes.
+  return the effective time and use it for the derived writes. One deliberate exception:
+  a manual reset may rewind an **auto-detected** reincarnation boundary (a hand-set one
+  never), so a false detection is correctable — see the `ddo-adventure-log` skill.
 - **Reject absurd input.** No future timestamps (>24h), no level `0`/unknown in a TR
   heuristic, bounded bulk payloads (100 rows).
 - **Firestore:** `deletion_policy = "RETAIN"` + `prevent_destroy`, collections prefixed

@@ -454,20 +454,33 @@ export async function recordReincarnation(
   characterId: string,
   at: Date,
   source: 'auto' | 'manual',
+  options: { allowRewindAuto?: boolean } = {},
 ): Promise<{ recorded: boolean; effectiveAt: Date }> {
   const reference = reincarnations.doc(characterId)
   const current = await reference.get()
   const storedAt = current.exists ? (current.get('at') as Timestamp | null) : null
+  const storedSource = current.exists ? ((current.get('source') as string | undefined) ?? null) : null
 
-  // Never rewind the boundary, and tell the caller which time is actually in force:
-  // a late detection must not resurrect a previous life, nor a reset use the older
-  // requested time.
-  if (storedAt && storedAt.toMillis() >= at.getTime()) {
+  // A late detection must not resurrect a previous life, nor a reset use an older
+  // requested time. The one exception is a hand correction of an auto-detected
+  // boundary: a false detection would otherwise be permanent. A human-set boundary
+  // is never rewound.
+  const mayRewind = options.allowRewindAuto === true && storedSource === 'auto'
+  if (storedAt && storedAt.toMillis() >= at.getTime() && !mayRewind) {
     return { recorded: false, effectiveAt: storedAt.toDate() }
   }
 
   await reference.set(
     {
+      // The overwritten boundary is kept so a correction (or a repeated detection)
+      // can be explained later; Firestore keeps the latest pair only.
+      ...(current.exists
+        ? {
+            previous_at: storedAt,
+            previous_source: storedSource,
+            previous_updated_at: (current.get('updated_at') as Timestamp | null) ?? null,
+          }
+        : {}),
       character_id: characterId,
       at: Timestamp.fromDate(at),
       source,

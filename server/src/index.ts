@@ -177,9 +177,12 @@ app.post(
       at = parsed
     }
 
-    // Record first, then re-derive the checkboxes with the time actually in force
-    // (an earlier request is ignored rather than rewinding the boundary).
-    const { recorded, effectiveAt } = await recordReincarnation(characterId, at, 'manual')
+    // Record first, then re-derive the checkboxes with the time actually in force.
+    // A manual request may rewind an auto-detected boundary to correct a wrong one;
+    // a hand-set boundary is still never rewound.
+    const { recorded, effectiveAt } = await recordReincarnation(characterId, at, 'manual', {
+      allowRewindAuto: true,
+    })
     const reset = await resetCompletionsForLife(characterId, effectiveAt, 'manual')
 
     response.json({

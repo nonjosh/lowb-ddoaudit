@@ -103,19 +103,33 @@ Documents written before `history` existed are read as a one-entry history from
 
 ### Reincarnation (TR)
 
-A character that drops from level 20+ to 5 or below and then appears in a quest with
-heroic CR <= 3 is treated as reincarnated (`server/src/detect.ts`). The poller stores the
-event in `ddo_log_reincarnations/{character_id}` and re-derives the checkboxes for that character:
-`finished` stays true only when the newest history entry is at or after the TR time
-(`resetCompletionsForLife` in `server/src/store.ts`). History is never deleted, so the
-previous life stays readable and its entries are tagged "(prev life)" in the tooltip.
+A hard level drop marks a reincarnation candidate in poller state (`pendingTrAt` plus
+`pendingTrKind`, `server/src/detect.ts`), and a run in the new life confirms it:
 
-- Candidates expire after 24h, a level of 0 or a missing level never triggers one, and a
-  recorded TR time never moves backwards.
-- Iconic reincarnations (level 15) and Otto's Box leveling are not detectable this way;
-  use the manual dialog (`Record a reincarnation`) or
-  `POST /reincarnations/{characterId}` with the write password and an optional `at`
-  (max 24h in the future).
+- **Heroic/racial:** level 20+ down to 5 or below, then a run in a quest with heroic
+  CR <= 3 while the character is level 1-5.
+- **Iconic:** level 20+ down to exactly 15, then a later poll inside any quest with a
+  heroic CR while the character is level 15-20 and their class levels sum to the
+  reported level. The extra poll and the class sum reject a one-sample
+  `total_level: 15` glitch; a fully coherent but stale upstream record is the remaining
+  false-positive source, which is why an auto boundary can be rewound by hand.
+
+The poller stores the event in `ddo_log_reincarnations/{character_id}` and re-derives the
+checkboxes for that character: `finished` stays true only when the newest history entry
+is at or after the TR time (`resetCompletionsForLife` in `server/src/store.ts`). The
+overwritten boundary is kept as `previous_at` / `previous_source` / `previous_updated_at`.
+History is never deleted, so the previous life stays readable and its entries are tagged
+"(prev life)" in the tooltip.
+
+- Candidates expire after 24h (72h for an iconic one, since the drop is already stored
+  as the new level), a level of 0 or a missing level never triggers one, and an
+  auto-detected TR time never moves backwards.
+- A manual `POST /reincarnations/{characterId}` or dialog entry may rewind an
+  auto-detected boundary, so a wrong detection is correctable; a hand-set boundary is
+  never rewound. Both take the write password and an optional `at` (max 24h in the
+  future).
+- Otto's Box leveling and epic reincarnations (drop to 20) are not detected; use the
+  manual dialog (`Record a reincarnation`).
 - The ransack counter only counts loots from the current life.
 
 ### Ransack status (derived, not stored)

@@ -6,13 +6,34 @@ import { applyObservations, emptyState, resolveArea } from '../dist/detect.js'
 
 const options = { minSamples: 2, levelMargin: 4 }
 const catalog = await getCatalog()
+const roster = await fetchServerRoster('Shadowdale')
 
-test('the server roster carries names, areas and classes', async () => {
-  const roster = await fetchServerRoster('Shadowdale')
+/** First instanced, single-quest area whose quest matches, for the TR tests. */
+function singleQuestArea(matches) {
+  return [...catalog.byArea.entries()].find(([areaId, quests]) => {
+    if (quests.length !== 1) return false
+    if (catalog.areaIsPublic.get(areaId) !== false) return false
+    if (catalog.areaIsWilderness.get(areaId) !== false) return false
+    return matches(quests[0])
+  })
+}
+
+test('the server roster carries names, areas and classes', () => {
   assert.ok(roster.length > 50, `only ${roster.length} online characters`)
   const withClasses = roster.filter((character) => character.name && character.classes.length > 0)
   assert.ok(withClasses.length > 0, 'no roster character had a name and classes')
   assert.ok(withClasses.some((character) => character.areaId !== null))
+})
+
+test('roster class levels sum to the total level', () => {
+  // The iconic TR guard compares that sum to the reported level; a renamed or
+  // dropped `classes` field would otherwise disable detection silently.
+  const withClasses = roster.filter((character) => character.classes.length > 0)
+  assert.ok(withClasses.length > 50, `only ${withClasses.length} characters carried classes`)
+  const mismatched = withClasses.filter(
+    (character) => character.classes.reduce((sum, entry) => sum + entry.level, 0) !== character.level,
+  )
+  assert.deepEqual(mismatched.slice(0, 5), [], 'class levels no longer sum to the total level')
 })
 
 test('catalog covers the live quest list', () => {
@@ -182,6 +203,213 @@ test('a level drop without a low-level quest does not record a reincarnation', (
   const after = applyObservations(before.state, [level1Hub], t1, catalog, options)
   assert.equal(after.reincarnations.length, 0)
   assert.ok(after.state.characters.tr2.pendingTrAt, 'the candidate should stay pending')
+})
+
+test('a level drop to 15 into a heroic quest records an iconic reincarnation', () => {
+  // Replays Zenrar's iconic TR: an epic character drops to 15, then runs a low heroic
+  // quest (his was level 8, which the low-level rule would never confirm).
+  const heroic = singleQuestArea((quest) => quest.heroicCr !== null && quest.heroicCr >= 6 && quest.heroicCr <= 17)
+  assert.ok(heroic, 'no mid-heroic quest area in the catalog')
+  const [areaId] = heroic
+
+  const epic = {
+    characterId: 'tr3',
+    online: true,
+    areaId: '1879248486',
+    level: 36,
+    updatedAt: null,
+    classes: [
+      { name: 'Fighter', level: 20 },
+      { name: 'Epic', level: 10 },
+      { name: 'Legendary', level: 6 },
+    ],
+  }
+  const level15Inside = {
+    characterId: 'tr3',
+    online: true,
+    areaId,
+    level: 15,
+    updatedAt: null,
+    classes: [
+      { name: 'Barbarian', level: 9 },
+      { name: 'Artificer', level: 3 },
+      { name: 'Ranger', level: 3 },
+    ],
+  }
+
+  const t0 = new Date('2026-01-01T00:00:00Z')
+  const t1 = new Date('2026-01-01T00:01:00Z')
+  const t2 = new Date('2026-01-01T00:02:00Z')
+  const t3 = new Date('2026-01-01T00:03:00Z')
+
+  const before = applyObservations(emptyState(), [epic], t0, catalog, options)
+  assert.equal(before.reincarnations.length, 0)
+
+  // The drop and the first in-quest sample are the same poll: candidate only.
+  const dropped = applyObservations(before.state, [level15Inside], t1, catalog, options)
+  assert.equal(dropped.reincarnations.length, 0)
+  assert.equal(dropped.state.characters.tr3.pendingTrKind, 'iconic')
+
+  // One more poll inside strips the one-sample glitch and confirms.
+  const after = applyObservations(dropped.state, [level15Inside], t2, catalog, options)
+  assert.equal(after.reincarnations.length, 1)
+  assert.equal(after.reincarnations[0].characterId, 'tr3')
+  assert.equal(after.reincarnations[0].at.toISOString(), t1.toISOString())
+  assert.equal(after.state.characters.tr3.pendingTrAt, null)
+  assert.equal(after.state.characters.tr3.pendingTrKind, null)
+
+  // The level is remembered, so the rest of the new life does not fire again.
+  const again = applyObservations(after.state, [level15Inside], t3, catalog, options)
+  assert.equal(again.reincarnations.length, 0)
+})
+
+test('a level 15 read whose classes still sum to 36 does not confirm an iconic TR', () => {
+  // The area resolves to a heroic quest at level 15, so only the class sum stops this.
+  const epicClasses = [
+    { name: 'Fighter', level: 20 },
+    { name: 'Epic', level: 10 },
+    { name: 'Legendary', level: 6 },
+  ]
+  const realClasses = [
+    { name: 'Barbarian', level: 9 },
+    { name: 'Artificer', level: 3 },
+    { name: 'Ranger', level: 3 },
+  ]
+  const epic = { characterId: 'tr5', online: true, areaId: '1879248486', level: 36, updatedAt: null, classes: epicClasses }
+  const flaky = { characterId: 'tr5', online: true, areaId: '1879132475', level: 15, updatedAt: null, classes: epicClasses }
+  const real = { characterId: 'tr5', online: true, areaId: '1879132475', level: 15, updatedAt: null, classes: realClasses }
+
+  const t0 = new Date('2026-01-01T00:00:00Z')
+  const t1 = new Date('2026-01-01T00:01:00Z')
+  const t2 = new Date('2026-01-01T00:02:00Z')
+  const t3 = new Date('2026-01-01T00:03:00Z')
+
+  const before = applyObservations(emptyState(), [epic], t0, catalog, options)
+  const stuck = applyObservations(before.state, [flaky], t1, catalog, options)
+  const stillStuck = applyObservations(stuck.state, [flaky], t2, catalog, options)
+  assert.equal(stillStuck.reincarnations.length, 0)
+  assert.ok(stillStuck.state.characters.tr5.pendingTrAt, 'the candidate should stay pending')
+
+  // The classes match the level on a later poll, so the real drop confirms.
+  const after = applyObservations(stillStuck.state, [real], t3, catalog, options)
+  assert.equal(after.reincarnations.length, 1)
+  assert.equal(after.reincarnations[0].at.toISOString(), t1.toISOString())
+})
+
+test('a flaky level 15 read in a legendary area does not confirm an iconic TR', () => {
+  // Same drop, but the character is actually still epic and inside legendary content.
+  const legendary = singleQuestArea((quest) => quest.heroicCr === null && quest.epicCr !== null)
+  assert.ok(legendary, 'no legendary-only quest area in the catalog')
+  const [areaId] = legendary
+
+  // Classes match the level, so only the missing heroic CR blocks the confirmation.
+  const classes = [
+    { name: 'Barbarian', level: 9 },
+    { name: 'Artificer', level: 3 },
+    { name: 'Ranger', level: 3 },
+  ]
+  const epic = { characterId: 'tr4', online: true, areaId: '1879248486', level: 36, updatedAt: null }
+  const flaky = { characterId: 'tr4', online: true, areaId, level: 15, updatedAt: null, classes }
+
+  const t0 = new Date('2026-01-01T00:00:00Z')
+  const t1 = new Date('2026-01-01T00:01:00Z')
+  const t2 = new Date('2026-01-01T00:02:00Z')
+
+  const before = applyObservations(emptyState(), [epic], t0, catalog, options)
+  const after = applyObservations(before.state, [flaky], t1, catalog, options)
+  assert.equal(after.reincarnations.length, 0)
+  assert.ok(after.state.characters.tr4.pendingTrAt, 'the candidate should stay pending')
+
+  // Even a second level-15 sample cannot confirm it: the run is not heroic.
+  const stillFlaky = applyObservations(after.state, [flaky], t2, catalog, options)
+  assert.equal(stillFlaky.reincarnations.length, 0)
+})
+
+test('a stale level 15 candidate does not confirm a later epic TR to 20', () => {
+  // The candidate survives, but the previous level must be in the iconic window.
+  const heroic = singleQuestArea((quest) => quest.heroicCr !== null && quest.heroicCr >= 6 && quest.heroicCr <= 17)
+  assert.ok(heroic, 'no mid-heroic quest area in the catalog')
+  const [areaId] = heroic
+  const classes = [
+    { name: 'Fighter', level: 12 },
+    { name: 'Rogue', level: 8 },
+  ]
+
+  const epic = { characterId: 'tr8', online: true, areaId: '1879248486', level: 36, updatedAt: null }
+  const stale15 = { characterId: 'tr8', online: true, areaId: '1879248486', level: 15, updatedAt: null, classes }
+  const backTo36 = { characterId: 'tr8', online: true, areaId: '1879248486', level: 36, updatedAt: null }
+  const epic20 = { characterId: 'tr8', online: true, areaId, level: 20, updatedAt: null, classes }
+
+  const t0 = new Date('2026-01-01T00:00:00Z')
+  const t1 = new Date('2026-01-01T00:01:00Z')
+  const t2 = new Date('2026-01-01T00:02:00Z')
+  const t3 = new Date('2026-01-01T00:03:00Z')
+
+  const before = applyObservations(emptyState(), [epic], t0, catalog, options)
+  const dropped = applyObservations(before.state, [stale15], t1, catalog, options)
+  const older = applyObservations(dropped.state, [backTo36], t2, catalog, options)
+  const after = applyObservations(older.state, [epic20], t3, catalog, options)
+  assert.equal(after.reincarnations.length, 0)
+  assert.equal(after.state.characters.tr8.pendingTrAt, t1.toISOString())
+})
+
+test('an iconic candidate survives a day offline and confirms on the next run', () => {
+  const classes = [
+    { name: 'Barbarian', level: 9 },
+    { name: 'Artificer', level: 3 },
+    { name: 'Ranger', level: 3 },
+  ]
+  const heroic = singleQuestArea((quest) => quest.heroicCr !== null && quest.heroicCr >= 6 && quest.heroicCr <= 17)
+  assert.ok(heroic, 'no mid-heroic quest area in the catalog')
+  const [areaId] = heroic
+
+  const epic = { characterId: 'tr7', online: true, areaId: '1879248486', level: 36, updatedAt: null }
+  const offlineAt15 = { characterId: 'tr7', online: false, areaId: null, level: 15, updatedAt: null, classes }
+  const inside = { characterId: 'tr7', online: true, areaId, level: 15, updatedAt: null, classes }
+
+  const t0 = new Date('2026-01-01T00:00:00Z')
+  const t1 = new Date('2026-01-01T00:01:00Z')
+  const nextDay = new Date(t1.getTime() + 25 * 60 * 60 * 1000)
+
+  const before = applyObservations(emptyState(), [epic], t0, catalog, options)
+  const dropped = applyObservations(before.state, [offlineAt15], t1, catalog, options)
+  assert.equal(dropped.reincarnations.length, 0)
+  assert.equal(dropped.state.characters.tr7.pendingTrKind, 'iconic')
+
+  const after = applyObservations(dropped.state, [inside], nextDay, catalog, options)
+  assert.equal(after.reincarnations.length, 1)
+  assert.equal(after.reincarnations[0].at.toISOString(), t1.toISOString())
+})
+
+test('a pending candidate written before pendingTrKind existed stays low-level', () => {
+  // Rollback/old-state case: a pending with no kind must never confirm as iconic.
+  const classes = [
+    { name: 'Barbarian', level: 9 },
+    { name: 'Artificer', level: 3 },
+    { name: 'Ranger', level: 3 },
+  ]
+  const heroic = singleQuestArea((quest) => quest.heroicCr !== null && quest.heroicCr >= 6 && quest.heroicCr <= 17)
+  assert.ok(heroic, 'no mid-heroic quest area in the catalog')
+  const [areaId] = heroic
+
+  const t0 = new Date('2026-01-01T00:00:00Z')
+  const t1 = new Date('2026-01-01T00:01:00Z')
+  const state = emptyState()
+  state.characters.tr6 = {
+    areaId: '1879248486',
+    since: t0.toISOString(),
+    samples: 3,
+    questId: null,
+    level: 15,
+    lastInsideAt: null,
+    pendingTrAt: t0.toISOString(),
+    players: [],
+  }
+  const inside = { characterId: 'tr6', online: true, areaId, level: 15, updatedAt: null, classes }
+
+  const after = applyObservations(state, [inside], t1, catalog, options)
+  assert.equal(after.reincarnations.length, 0)
+  assert.equal(after.state.characters.tr6.pendingTrAt, t0.toISOString())
 })
 
 test('leaving the game also closes the visit', () => {

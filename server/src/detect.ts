@@ -71,11 +71,16 @@ export interface CharacterState {
    */
   players?: PlayerSnapshot[]
   /**
-   * Set when the character level drops hard (20+ -> 5-). Cleared when a low-level
-   * quest confirms the reincarnation, or by the poller after a day.
+   * Set when the character level drops hard: 20+ -> 5- (heroic/racial) or 20+ -> 15
+   * (iconic). Cleared when a quest that fits the new life confirms it, or when it
+   * expires (24h, 72h for iconic).
    */
   pendingTrAt?: string | null
+  /** Which drop `pendingTrAt` came from; absent on states written before iconic support. */
+  pendingTrKind?: PendingTrKind | null
 }
+
+export type PendingTrKind = 'low' | 'iconic'
 
 export interface PlayerSnapshot {
   id: string
@@ -179,8 +184,9 @@ export function applyObservations(
           )
         : []
 
-    // A hard level drop (20+ down to 5 or less) is a reincarnation candidate; it only
-    // becomes one when the character turns up in a low-level quest.
+    // A hard level drop is a reincarnation candidate: 20+ down to 5 or less is a
+    // heroic/racial TR, 20+ down to exactly 15 is an iconic one. It only becomes a
+    // reincarnation when the character turns up in a quest that fits the new life.
     const previousLevel = previous?.level ?? null
     const droppedToLowLevel =
       previousLevel !== null &&
@@ -188,25 +194,54 @@ export function applyObservations(
       observation.level !== null &&
       observation.level >= 1 &&
       observation.level <= 5
+    const droppedToIconic =
+      previousLevel !== null && previousLevel >= 20 && observation.level === 15
 
-    // A candidate that is never confirmed expires, so it cannot fire days later.
+    // A candidate that is never confirmed expires, so it cannot fire days later. An
+    // iconic one gets three days: TR at night and play the next session is normal, and
+    // the drop is already stored as the new level, so a short window loses the event.
+    const previousKind = previous?.pendingTrKind ?? null
+    const pendingMaxAgeMs = (previousKind === 'iconic' ? 72 : 24) * 60 * 60 * 1000
     const stalePending =
-      previous?.pendingTrAt != null && now.getTime() - new Date(previous.pendingTrAt).getTime() > 24 * 60 * 60 * 1000
+      previous?.pendingTrAt != null &&
+      now.getTime() - new Date(previous.pendingTrAt).getTime() > pendingMaxAgeMs
     const carriedPending = stalePending ? null : (previous?.pendingTrAt ?? null)
-    const pendingTrAt = droppedToLowLevel ? now.toISOString() : carriedPending
+    const carriedKind = stalePending ? null : previousKind
+    const pendingTrAt = droppedToLowLevel || droppedToIconic ? now.toISOString() : carriedPending
+    const pendingTrKind: PendingTrKind | null = droppedToLowLevel
+      ? 'low'
+      : droppedToIconic
+        ? 'iconic'
+        : carriedKind
 
+    // Low-level confirmations need a level 1-3 quest; an iconic life starts at 15, so a
+    // heroic quest proves that life is playable. The level window, the class-level sum
+    // and one extra poll rule out a single bad field. The previous level must also be
+    // in the window, so a real epic TR (36 -> 20) after a stale 15 sample does not
+    // confirm. A fully coherent but stale record can still move a boundary; a manual
+    // reset may rewind an auto-detected one for that reason.
+    const heroicCr = resolved?.quest.heroicCr ?? null
+    const classLevelSum = (observation.classes ?? []).reduce((sum, entry) => sum + entry.level, 0)
     const confirmsTr =
       pendingTrAt !== null &&
-      resolved !== null &&
-      (resolved.quest.heroicCr ?? 99) <= 3 &&
+      heroicCr !== null &&
       observation.level !== null &&
-      observation.level >= 1 &&
-      observation.level <= 5
+      (pendingTrKind === 'iconic'
+        ? previous?.pendingTrKind === 'iconic' &&
+          previous?.pendingTrAt === pendingTrAt &&
+          previousLevel !== null &&
+          previousLevel >= 15 &&
+          previousLevel <= 20 &&
+          observation.level >= 15 &&
+          observation.level <= 20 &&
+          classLevelSum === observation.level
+        : observation.level >= 1 && observation.level <= 5 && heroicCr <= 3)
     if (confirmsTr && pendingTrAt) {
       reincarnations.push({ characterId: observation.characterId, at: new Date(pendingTrAt) })
     }
 
     const nextPendingTrAt = confirmsTr ? null : pendingTrAt
+    const nextPendingTrKind = confirmsTr ? null : pendingTrKind
 
     if (previous && previous.areaId === areaId) {
       characters[observation.characterId] = {
@@ -215,6 +250,7 @@ export function applyObservations(
         misses: 0,
         level: observation.level ?? previous.level,
         pendingTrAt: nextPendingTrAt,
+        pendingTrKind: nextPendingTrKind,
         players: mergePlayers(previous.players, samplePlayers),
         questId: previous.questId ?? resolved?.quest.id ?? null,
         // Keep the clock running while we still hold a quest for this visit, even
@@ -249,6 +285,7 @@ export function applyObservations(
       misses: 0,
       players: samplePlayers,
       pendingTrAt: nextPendingTrAt,
+      pendingTrKind: nextPendingTrKind,
     }
   }
 
