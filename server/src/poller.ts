@@ -31,21 +31,26 @@ async function loadRoster(): Promise<RosterCharacter[]> {
   }
 }
 
-function buildPlayersByArea(roster: RosterCharacter[]): Map<string, PlayerSnapshot[]> {
-  const byArea = new Map<string, PlayerSnapshot[]>()
+function buildRosterIndex(roster: RosterCharacter[]): {
+  playersByArea: Map<string, PlayerSnapshot[]>
+  byId: Map<string, PlayerSnapshot & { areaId: string | null }>
+} {
+  const playersByArea = new Map<string, PlayerSnapshot[]>()
+  const byId = new Map<string, PlayerSnapshot & { areaId: string | null }>()
   for (const member of roster) {
-    if (!member.areaId) continue
     const snapshot: PlayerSnapshot = {
       id: member.id,
       name: member.name,
       level: member.level,
       classes: member.classes,
     }
-    const bucket = byArea.get(member.areaId)
+    byId.set(member.id, { ...snapshot, areaId: member.areaId })
+    if (!member.areaId) continue
+    const bucket = playersByArea.get(member.areaId)
     if (bucket) bucket.push(snapshot)
-    else byArea.set(member.areaId, [snapshot])
+    else playersByArea.set(member.areaId, [snapshot])
   }
-  return byArea
+  return { playersByArea, byId }
 }
 
 export async function runPoll(now: Date = new Date()): Promise<PollResult> {
@@ -71,13 +76,21 @@ async function pollOnce(now: Date): Promise<PollResult> {
   const observations = await fetchObservations(config.trackedCharacterIds)
 
   // The roster is one large response, so it is read only while someone is actually
-  // inside a quest: that is the only moment a run can collect co-players.
-  const questing = observations.some(
-    (observation) =>
+  // inside a quest: that is the only moment a run can collect co-players. It is also
+  // read when the feed just dropped an open visit's area, because that is the exact
+  // poll where the roster fallback has to supply the sample.
+  const questing = observations.some((observation) => {
+    if (
       observation.online &&
-      resolveArea(observation.areaId, observation.level, catalog, config.levelMargin) !== null,
-  )
-  const playersByArea = buildPlayersByArea(questing ? await loadRoster() : [])
+      resolveArea(observation.areaId, observation.level, catalog, config.levelMargin) !== null
+    ) {
+      return true
+    }
+    // `?? null` is load-bearing: an absent state must not qualify, or every offline
+    // alt would fetch the roster on every tick.
+    return !observation.areaId && (state.characters[observation.characterId]?.questId ?? null) !== null
+  })
+  const { playersByArea, byId: rosterById } = buildRosterIndex(questing ? await loadRoster() : [])
 
   const {
     state: nextState,
@@ -87,6 +100,7 @@ async function pollOnce(now: Date): Promise<PollResult> {
     minSamples: config.minSamples,
     levelMargin: config.levelMargin,
     playersByArea,
+    rosterById,
   })
 
   // Record before advancing state: a failed write is retried on the next tick and

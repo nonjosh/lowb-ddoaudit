@@ -148,13 +148,37 @@ export function applyObservations(
   observations: CharacterObservation[],
   now: Date,
   catalog: Catalog,
-  options: { minSamples: number; levelMargin: number; playersByArea?: Map<string, PlayerSnapshot[]> },
+  options: {
+    minSamples: number
+    levelMargin: number
+    playersByArea?: Map<string, PlayerSnapshot[]>
+    /** Roster snapshots by character id, used only when the per-character feed has no area. */
+    rosterById?: Map<string, PlayerSnapshot & { areaId: string | null }>
+  },
 ): { state: PollerState; completions: Completion[]; reincarnations: Reincarnation[] } {
   const characters: Record<string, CharacterState> = { ...state.characters }
   const completions: Completion[] = []
   const reincarnations: Reincarnation[] = []
 
-  for (const observation of observations) {
+  for (const observed of observations) {
+    // The per-character feed can omit a tracked character for a whole short run
+    // while the server roster (the data behind "In the same location") still has
+    // them. Fill only a missing area: a non-null one is never overridden because
+    // we cannot tell which source is fresher.
+    const fallback = observed.areaId ? undefined : options.rosterById?.get(observed.characterId)
+    const observation =
+      fallback?.areaId
+        ? {
+            ...observed,
+            name: observed.name || fallback.name,
+            online: true,
+            areaId: fallback.areaId,
+            level: observed.level ?? fallback.level,
+            classes: observed.classes.length > 0 ? observed.classes : fallback.classes,
+            missing: false,
+          }
+        : observed
+
     const previous = characters[observation.characterId] ?? null
 
     // One omission is not a logout: hold the state so a transient upstream gap

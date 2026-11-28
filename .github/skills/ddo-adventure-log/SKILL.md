@@ -67,6 +67,21 @@ so trusting them would drop genuine companions.
 - Cap: `MAX_RUN_PARTY = 12` (a raid group) bounds both the poller state document and the
   public payload; the character themselves is always first, so they are never dropped.
 - Cost: a failed roster call only costs that tick's co-players; it never aborts the poll.
+- Fallback observation: the same roster is also indexed by character id, and a tracked
+  character whose per-character observation has **no area** (omitted, or no
+  `location_id` while online) takes the roster's area/level/classes for that sample
+  (`rosterById` in `applyObservations`). A logged-out record keeps its last
+  `location_id`, so it is treated as "no area" only after the online check and never
+  falls back. The per-character feed can miss a whole short run while the roster still
+  has the character; this is how a run appears in "In the same location" but was
+  missing from that character's own log.
+  - A **reported** area is never overridden: which endpoint is fresher is unknowable,
+    so a stale non-null `location_id` still loses the run.
+  - `minSamples` still applies, so one pass-through roster sighting cannot record.
+  - The roster is fetched when a tracked character resolves to a quest **or** when the
+    feed drops the area of an open visit (`pollOnce` in `poller.ts`), so a solo run is
+    covered too. A run whose first sample is also missing, with nobody else inside and
+    no open visit, can still be lost.
 
 ## Completion schema (Firestore)
 

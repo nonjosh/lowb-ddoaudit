@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { mergePlayers } from '../dist/detect.js'
+import { applyObservations, emptyState, mergePlayers } from '../dist/detect.js'
+import { buildCatalog } from '../dist/ddo.js'
 import { mergeSmurfs, parseCharacterId, parseCharacterName, parseRemarkInput, remainingSmurfs } from '../dist/remarks.js'
 
 test('co-player samples merge by id with the newest snapshot winning', () => {
@@ -146,4 +147,92 @@ test('merging two notes keeps one entry per character', () => {
     { id: '2', name: 'Chzz' },
     { id: '3', name: 'Chzzz' },
   ])
+})
+
+const testCatalog = buildCatalog(
+  [{ id: 'q1', area_id: 'a1', name: 'Quest', heroic_normal_cr: 10 }],
+  [{ id: 'a1', is_wilderness: false, is_public: false }],
+)
+const testOptions = { minSamples: 2, levelMargin: 4 }
+const missing = {
+  characterId: 'c1',
+  name: '',
+  online: false,
+  areaId: null,
+  level: null,
+  classes: [],
+  updatedAt: null,
+  missing: true,
+}
+const rosterById = new Map([
+  ['c1', { id: 'c1', name: 'Garei', level: 12, classes: [{ name: 'Fighter', level: 12 }], areaId: 'a1' }],
+])
+const playersByArea = new Map([
+  ['a1', [{ id: 'c1', name: 'Garei', level: 12, classes: [{ name: 'Fighter', level: 12 }] }]],
+])
+
+test('a roster sighting fills a missing per-character sample', () => {
+  const t0 = new Date('2026-01-01T00:00:00Z')
+  const t1 = new Date('2026-01-01T00:01:00Z')
+  const t2 = new Date('2026-01-01T00:02:00Z')
+  const outside = { ...missing, online: true, areaId: 'hub', missing: false }
+
+  const first = applyObservations(emptyState(), [missing], t0, testCatalog, {
+    ...testOptions,
+    rosterById,
+    playersByArea,
+  })
+  assert.equal(first.state.characters.c1.questId, 'q1')
+  assert.equal(first.state.characters.c1.level, 12)
+  // The filled sample and the roster bucket are the same person: merged, not duplicated.
+  assert.deepEqual(first.state.characters.c1.players, [
+    { id: 'c1', name: 'Garei', level: 12, classes: [{ name: 'Fighter', level: 12 }] },
+  ])
+
+  const second = applyObservations(first.state, [missing], t1, testCatalog, { ...testOptions, rosterById })
+  const third = applyObservations(second.state, [outside], t2, testCatalog, { ...testOptions, rosterById })
+  assert.equal(third.completions.length, 1)
+  assert.equal(third.completions[0].questId, 'q1')
+  assert.equal(third.completions[0].exitAt.toISOString(), t1.toISOString())
+})
+
+test('a roster entry without an area cannot fill a sample', () => {
+  const noArea = new Map([
+    ['c1', { id: 'c1', name: 'Garei', level: 12, classes: [], areaId: null }],
+  ])
+  const first = applyObservations(emptyState(), [missing], new Date('2026-01-01T00:00:00Z'), testCatalog, {
+    ...testOptions,
+    rosterById: noArea,
+  })
+  assert.equal(first.state.characters.c1.questId, null)
+})
+
+test('an offline record keeps its last area and never falls back', () => {
+  // Upstream keeps location_id after logout; the online check must null it out.
+  const offline = { ...missing, missing: false, areaId: 'a1' }
+  const first = applyObservations(emptyState(), [offline], new Date('2026-01-01T00:00:00Z'), testCatalog, {
+    ...testOptions,
+    rosterById,
+  })
+  assert.equal(first.state.characters.c1.questId, null)
+})
+
+test('a single roster sighting still cannot record a run', () => {
+  const t0 = new Date('2026-01-01T00:00:00Z')
+  const t1 = new Date('2026-01-01T00:01:00Z')
+  const first = applyObservations(emptyState(), [missing], t0, testCatalog, { ...testOptions, rosterById })
+  const outside = { ...missing, online: true, areaId: 'hub', missing: false }
+  const second = applyObservations(first.state, [outside], t1, testCatalog, { ...testOptions, rosterById })
+  assert.equal(second.completions.length, 0)
+})
+
+test('a reported area is never overridden by the roster', () => {
+  const t0 = new Date('2026-01-01T00:00:00Z')
+  const t1 = new Date('2026-01-01T00:01:00Z')
+  // The feed says "hub" while the roster still says the quest area: the feed wins.
+  const inHub = { ...missing, online: true, areaId: 'hub', missing: false }
+  const first = applyObservations(emptyState(), [inHub], t0, testCatalog, { ...testOptions, rosterById })
+  const second = applyObservations(first.state, [inHub], t1, testCatalog, { ...testOptions, rosterById })
+  assert.equal(first.state.characters.c1.questId, null)
+  assert.equal(second.completions.length, 0)
 })
