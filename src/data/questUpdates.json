@@ -1,0 +1,1914 @@
+{
+  "generatedAt": "2026-12-09T14:33:05.145Z",
+  "source": "https://ddowiki.com/page/Quests_by_update",
+  "quests": {
+    "1879088619": {
+      "name": "The Shipwrecked Spy",
+      "update": "U1",
+      "raid": false
+    },
+    "1879098366": {
+      "name": "Spies in the House",
+      "update": "U4",
+      "raid": false
+    },
+    "1879102988": {
+      "name": "Dream Conspiracy",
+      "update": "U1",
+      "raid": false
+    },
+    "1879103026": {
+      "name": "Mining for Ancient Secrets",
+      "update": "U2",
+      "raid": false
+    },
+    "1879103031": {
+      "name": "Finding the Path",
+      "update": "U1",
+      "raid": false
+    },
+    "1879103096": {
+      "name": "I Dream of Jeets",
+      "update": "U1",
+      "raid": false
+    },
+    "1879103099": {
+      "name": "The Mindsunder",
+      "update": "U1",
+      "raid": false
+    },
+    "1879103153": {
+      "name": "Eye of the Titan",
+      "update": "U2",
+      "raid": false
+    },
+    "1879103272": {
+      "name": "Raiding the Giants' Vault",
+      "update": "U2",
+      "raid": false
+    },
+    "1879103284": {
+      "name": "The Dreaming Dark",
+      "update": "U2",
+      "raid": false
+    },
+    "1879103304": {
+      "name": "Reclaiming Memories",
+      "update": "U2",
+      "raid": false
+    },
+    "1879105680": {
+      "name": "The Black Loch",
+      "update": "U4",
+      "raid": false
+    },
+    "1879105685": {
+      "name": "The Tide Turns",
+      "update": "U4",
+      "raid": false
+    },
+    "1879105689": {
+      "name": "Storm the Beaches",
+      "update": "U4",
+      "raid": false
+    },
+    "1879105692": {
+      "name": "Bargain of Blood",
+      "update": "U4",
+      "raid": false
+    },
+    "1879106418": {
+      "name": "Delirium",
+      "update": "U3",
+      "raid": false
+    },
+    "1879106420": {
+      "name": "Acid Wit",
+      "update": "U3",
+      "raid": false
+    },
+    "1879106421": {
+      "name": "In the Demon's Den",
+      "update": "U3",
+      "raid": false
+    },
+    "1879106426": {
+      "name": "Mired in Kobolds",
+      "update": "U3",
+      "raid": false
+    },
+    "1879108198": {
+      "name": "Partycrashers",
+      "update": "U5",
+      "raid": false
+    },
+    "1879108202": {
+      "name": "Under the Big Top",
+      "update": "U5",
+      "raid": false
+    },
+    "1879108203": {
+      "name": "A Small Problem",
+      "update": "U5",
+      "raid": false
+    },
+    "1879108207": {
+      "name": "The Snitch",
+      "update": "U5",
+      "raid": false
+    },
+    "1879108414": {
+      "name": "The Red Fens",
+      "update": "U6",
+      "raid": false
+    },
+    "1879108415": {
+      "name": "Fathom the Depths",
+      "update": "U6",
+      "raid": false
+    },
+    "1879108416": {
+      "name": "The Claw of Vulkoor",
+      "update": "U6",
+      "raid": false
+    },
+    "1879108417": {
+      "name": "The Last Stand",
+      "update": "U6",
+      "raid": false
+    },
+    "1879108418": {
+      "name": "Into the Deep",
+      "update": "U6",
+      "raid": false
+    },
+    "1879115244": {
+      "name": "Siegebreaker",
+      "update": "U8",
+      "raid": false
+    },
+    "1879115245": {
+      "name": "Diplomatic Impunity",
+      "update": "U7",
+      "raid": false
+    },
+    "1879115252": {
+      "name": "Blockade Buster",
+      "update": "U8",
+      "raid": false
+    },
+    "1879115259": {
+      "name": "Frame Work",
+      "update": "U7",
+      "raid": false
+    },
+    "1879115261": {
+      "name": "The Chronoscope",
+      "update": "U7",
+      "raid": true
+    },
+    "1879115265": {
+      "name": "Eyes of Stone",
+      "update": "U7",
+      "raid": false
+    },
+    "1879115268": {
+      "name": "Undermine",
+      "update": "U8",
+      "raid": false
+    },
+    "1879115270": {
+      "name": "Assault on Summerfield",
+      "update": "U8",
+      "raid": false
+    },
+    "1879120681": {
+      "name": "In The Flesh",
+      "update": "U9",
+      "raid": false
+    },
+    "1879120682": {
+      "name": "Fear Factory",
+      "update": "U9",
+      "raid": false
+    },
+    "1879120683": {
+      "name": "Sinister Storage",
+      "update": "U9",
+      "raid": false
+    },
+    "1879120684": {
+      "name": "Missing",
+      "update": "U9",
+      "raid": false
+    },
+    "1879120685": {
+      "name": "The Lord of Stone",
+      "update": "U10",
+      "raid": false
+    },
+    "1879120686": {
+      "name": "Acute Delirium",
+      "update": "U10",
+      "raid": false
+    },
+    "1879120687": {
+      "name": "The Lord of Eyes",
+      "update": "U10",
+      "raid": false
+    },
+    "1879120688": {
+      "name": "The Sane Asylum",
+      "update": "U10",
+      "raid": false
+    },
+    "1879120778": {
+      "name": "Crystal Cove",
+      "update": "U8",
+      "raid": false
+    },
+    "1879132371": {
+      "name": "House Cannith Manufactury",
+      "update": "U11",
+      "raid": false
+    },
+    "1879132373": {
+      "name": "Blown to Bits",
+      "update": "U11",
+      "raid": false
+    },
+    "1879132375": {
+      "name": "Power Play",
+      "update": "U11",
+      "raid": false
+    },
+    "1879132377": {
+      "name": "Schemes of the Enemy",
+      "update": "U11",
+      "raid": false
+    },
+    "1879132379": {
+      "name": "The Master Artificer",
+      "update": "U11",
+      "raid": true
+    },
+    "1879132381": {
+      "name": "The Lord Of Blades",
+      "update": "U11",
+      "raid": true
+    },
+    "1879135622": {
+      "name": "Artificer Workshops",
+      "update": "U11",
+      "raid": true
+    },
+    "1879135736": {
+      "name": "Research Facility",
+      "update": "U11",
+      "raid": true
+    },
+    "1879140563": {
+      "name": "The Lords of Dust",
+      "update": "U13",
+      "raid": false
+    },
+    "1879140565": {
+      "name": "Servants of the Overlord",
+      "update": "U13",
+      "raid": false
+    },
+    "1879140567": {
+      "name": "The Spinner of Shadows",
+      "update": "U13",
+      "raid": false
+    },
+    "1879146143": {
+      "name": "King's Forest",
+      "update": "U14",
+      "raid": false
+    },
+    "1879146260": {
+      "name": "Impossible Demands",
+      "update": "U14",
+      "raid": false
+    },
+    "1879146404": {
+      "name": "The Riddle",
+      "update": "U14",
+      "raid": false
+    },
+    "1879146405": {
+      "name": "The Unquiet Graves",
+      "update": "U14",
+      "raid": false
+    },
+    "1879147898": {
+      "name": "Beyond the Rift",
+      "update": "U14",
+      "raid": false
+    },
+    "1879147900": {
+      "name": "Murder By Night",
+      "update": "U14",
+      "raid": false
+    },
+    "1879147902": {
+      "name": "The Lost Thread",
+      "update": "U14",
+      "raid": false
+    },
+    "1879147904": {
+      "name": "The Battle for Eveningstar",
+      "update": "U14",
+      "raid": false
+    },
+    "1879147906": {
+      "name": "Sschindylryn",
+      "update": "U14",
+      "raid": false
+    },
+    "1879147908": {
+      "name": "The House of Death Undone",
+      "update": "U14",
+      "raid": false
+    },
+    "1879147910": {
+      "name": "The House of Broken Chains",
+      "update": "U14",
+      "raid": false
+    },
+    "1879147912": {
+      "name": "The House of Rusted Blades",
+      "update": "U14",
+      "raid": false
+    },
+    "1879147914": {
+      "name": "Don't Drink the Water",
+      "update": "U14",
+      "raid": false
+    },
+    "1879147916": {
+      "name": "In the Belly of the Beast",
+      "update": "U14",
+      "raid": false
+    },
+    "1879147918": {
+      "name": "The Underdark",
+      "update": "U14",
+      "raid": false
+    },
+    "1879147920": {
+      "name": "The Portal Opens",
+      "update": "U14",
+      "raid": false
+    },
+    "1879147922": {
+      "name": "The Demonweb",
+      "update": "U14",
+      "raid": false
+    },
+    "1879147924": {
+      "name": "Reclaiming the Rift",
+      "update": "U14",
+      "raid": false
+    },
+    "1879147926": {
+      "name": "Trial By Fury",
+      "update": "U14",
+      "raid": false
+    },
+    "1879147928": {
+      "name": "The Deal and the Demon",
+      "update": "U14",
+      "raid": false
+    },
+    "1879147930": {
+      "name": "Caught in the Web",
+      "update": "U14",
+      "raid": true
+    },
+    "1879150500": {
+      "name": "Fight to the Finish",
+      "update": "U14",
+      "raid": false
+    },
+    "1879150502": {
+      "name": "The Ring of Fire",
+      "update": "U14",
+      "raid": false
+    },
+    "1879155939": {
+      "name": "The Great Tree",
+      "update": "U14",
+      "raid": false
+    },
+    "1879155942": {
+      "name": "Defenseless",
+      "update": "U14",
+      "raid": false
+    },
+    "1879162863": {
+      "name": "The Druid's Curse",
+      "update": "U15",
+      "raid": false
+    },
+    "1879162864": {
+      "name": "Thorn and Paw",
+      "update": "U15",
+      "raid": false
+    },
+    "1879162865": {
+      "name": "Lost in the Swamp",
+      "update": "U16",
+      "raid": false
+    },
+    "1879162866": {
+      "name": "Overgrowth",
+      "update": "U15",
+      "raid": false
+    },
+    "1879162867": {
+      "name": "Outbreak",
+      "update": "U15",
+      "raid": false
+    },
+    "1879162894": {
+      "name": "Detour",
+      "update": "U16",
+      "raid": false
+    },
+    "1879162902": {
+      "name": "The End of the Road",
+      "update": "U16",
+      "raid": false
+    },
+    "1879162908": {
+      "name": "Rest Stop",
+      "update": "U16",
+      "raid": false
+    },
+    "1879162911": {
+      "name": "A Stay at the Inn",
+      "update": "U16",
+      "raid": false
+    },
+    "1879165026": {
+      "name": "The High Road",
+      "update": "U16",
+      "raid": false
+    },
+    "1879167260": {
+      "name": "The Fall of Truth",
+      "update": "U17",
+      "raid": true
+    },
+    "1879173259": {
+      "name": "Through a Mirror Darkly",
+      "update": "U19",
+      "raid": false
+    },
+    "1879173262": {
+      "name": "Friends in Low Places",
+      "update": "U19",
+      "raid": false
+    },
+    "1879173271": {
+      "name": "Army of Shadow",
+      "update": "U19",
+      "raid": false
+    },
+    "1879173273": {
+      "name": "A Lesson in Deception",
+      "update": "U19",
+      "raid": false
+    },
+    "1879173274": {
+      "name": "Wheloon Prison",
+      "update": "U19",
+      "raid": false
+    },
+    "1879174691": {
+      "name": "The Thrill of the Hunt",
+      "update": "U19",
+      "raid": false
+    },
+    "1879175190": {
+      "name": "Breaking the Ranks",
+      "update": "U19",
+      "raid": false
+    },
+    "1879175196": {
+      "name": "Lines of Supply",
+      "update": "U19",
+      "raid": false
+    },
+    "1879175202": {
+      "name": "A Break In the Ice",
+      "update": "U19",
+      "raid": false
+    },
+    "1879175203": {
+      "name": "What Goes Up",
+      "update": "U19",
+      "raid": false
+    },
+    "1879175204": {
+      "name": "The Tracker's Trap",
+      "update": "U19",
+      "raid": false
+    },
+    "1879175407": {
+      "name": "The Storm Horns",
+      "update": "U19",
+      "raid": false
+    },
+    "1879183857": {
+      "name": "Escape Plan",
+      "update": "U18",
+      "raid": false
+    },
+    "1879183864": {
+      "name": "Shadow of a Doubt",
+      "update": "U18",
+      "raid": false
+    },
+    "1879183866": {
+      "name": "Disciples of Shar",
+      "update": "U18",
+      "raid": false
+    },
+    "1879197087": {
+      "name": "The Haunted Halls of Eveningstar",
+      "update": "U21",
+      "raid": false
+    },
+    "1879197092": {
+      "name": "A Study in Sable",
+      "update": "U20",
+      "raid": false
+    },
+    "1879197107": {
+      "name": "Brothers of the Forge",
+      "update": "U20",
+      "raid": false
+    },
+    "1879197132": {
+      "name": "Fire on Thunder Peak",
+      "update": "U21",
+      "raid": true
+    },
+    "1879197134": {
+      "name": "Temple of the Deathwyrm",
+      "update": "U21",
+      "raid": true
+    },
+    "1879197136": {
+      "name": "The Ruins of Thunderholme",
+      "update": "U21",
+      "raid": false
+    },
+    "1879203043": {
+      "name": "Precious Cargo",
+      "update": "U22",
+      "raid": false
+    },
+    "1879205086": {
+      "name": "The Mark of Death",
+      "update": "U23",
+      "raid": true
+    },
+    "1879207269": {
+      "name": "Mask of Deception",
+      "update": "U24",
+      "raid": false
+    },
+    "1879207279": {
+      "name": "Terminal Delirium",
+      "update": "U24",
+      "raid": false
+    },
+    "1879207282": {
+      "name": "Palace of Stone",
+      "update": "U24",
+      "raid": false
+    },
+    "1879207636": {
+      "name": "Fashion Madness",
+      "update": "U24",
+      "raid": false
+    },
+    "1879212049": {
+      "name": "Demon Assault",
+      "update": "U27",
+      "raid": false
+    },
+    "1879212050": {
+      "name": "The Devil's Details",
+      "update": "U27",
+      "raid": false
+    },
+    "1879212058": {
+      "name": "Defiler of the Just",
+      "update": "U27",
+      "raid": true
+    },
+    "1879212059": {
+      "name": "The Archons' Trial",
+      "update": "U27",
+      "raid": false
+    },
+    "1879213854": {
+      "name": "Hayweird Foundry",
+      "update": "U33",
+      "raid": false
+    },
+    "1879213910": {
+      "name": "Multitude of Menace",
+      "update": "U28",
+      "raid": false
+    },
+    "1879213912": {
+      "name": "Subversion",
+      "update": "U28",
+      "raid": false
+    },
+    "1879213918": {
+      "name": "Grim and Barett",
+      "update": "U28",
+      "raid": false
+    },
+    "1879213925": {
+      "name": "Tower of Frost",
+      "update": "U34",
+      "raid": false
+    },
+    "1879213927": {
+      "name": "Tavern Brawl",
+      "update": "U28",
+      "raid": false
+    },
+    "1879213964": {
+      "name": "The Legendary Shroud",
+      "update": "U29",
+      "raid": true
+    },
+    "1879213968": {
+      "name": "Legendary Hound of Xoriat",
+      "update": "U29",
+      "raid": true
+    },
+    "1879214052": {
+      "name": "Legendary Tempest's Spine",
+      "update": "U29",
+      "raid": true
+    },
+    "1879215392": {
+      "name": "Creeping Death",
+      "update": "U29",
+      "raid": false
+    },
+    "1879215396": {
+      "name": "To Curse the Sky",
+      "update": "U29",
+      "raid": false
+    },
+    "1879226058": {
+      "name": "Anniversary Party",
+      "update": "U29",
+      "raid": false
+    },
+    "1879228624": {
+      "name": "Good Intentions",
+      "update": "U31",
+      "raid": false
+    },
+    "1879228625": {
+      "name": "Memoirs of an Illusory Larcener",
+      "update": "U31",
+      "raid": false
+    },
+    "1879228626": {
+      "name": "Search and Rescue",
+      "update": "U31",
+      "raid": false
+    },
+    "1879229248": {
+      "name": "Secret of the Slavers' Stockade",
+      "update": "U32",
+      "raid": false
+    },
+    "1879229249": {
+      "name": "Slave Pits of the Undercity",
+      "update": "U32",
+      "raid": false
+    },
+    "1879229250": {
+      "name": "Assault on the Aerie of the Slave Lords",
+      "update": "U32",
+      "raid": false
+    },
+    "1879236270": {
+      "name": "The Newcomers",
+      "update": "U35",
+      "raid": false
+    },
+    "1879236271": {
+      "name": "Black and Blue",
+      "update": "U35",
+      "raid": false
+    },
+    "1879236275": {
+      "name": "Riding the Storm Out",
+      "update": "U35",
+      "raid": true
+    },
+    "1879236276": {
+      "name": "Killing Time",
+      "update": "U40",
+      "raid": true
+    },
+    "1879236304": {
+      "name": "Eye Know Whodunnit",
+      "update": "U49",
+      "raid": false
+    },
+    "1879236305": {
+      "name": "Beautiful Nightmares",
+      "update": "U49",
+      "raid": false
+    },
+    "1879238677": {
+      "name": "Fresh-baked Dreams",
+      "update": "U37",
+      "raid": false
+    },
+    "1879238682": {
+      "name": "Into the Mists",
+      "update": "U37",
+      "raid": false
+    },
+    "1879238695": {
+      "name": "Death House",
+      "update": "U37",
+      "raid": false
+    },
+    "1879238699": {
+      "name": "Land of Barovia",
+      "update": "U37",
+      "raid": false
+    },
+    "1879238701": {
+      "name": "An Invitation to Dinner",
+      "update": "U37",
+      "raid": false
+    },
+    "1879238708": {
+      "name": "Oath of Vengeance",
+      "update": "U37",
+      "raid": false
+    },
+    "1879238709": {
+      "name": "A Raven at the Door",
+      "update": "U37",
+      "raid": false
+    },
+    "1879238714": {
+      "name": "Sealed in Amber",
+      "update": "U37",
+      "raid": false
+    },
+    "1879238717": {
+      "name": "Mad Tea Party",
+      "update": "U37",
+      "raid": false
+    },
+    "1879238721": {
+      "name": "Old Baba's Hut",
+      "update": "U37",
+      "raid": true
+    },
+    "1879238723": {
+      "name": "Wrath of the Earth",
+      "update": "U37",
+      "raid": false
+    },
+    "1879238726": {
+      "name": "Ravens' Bane",
+      "update": "U37",
+      "raid": false
+    },
+    "1879238727": {
+      "name": "Sunrise",
+      "update": "U37",
+      "raid": false
+    },
+    "1879238732": {
+      "name": "The Final Vintage",
+      "update": "U37",
+      "raid": false
+    },
+    "1879238738": {
+      "name": "The Curse of Strahd",
+      "update": "U37",
+      "raid": true
+    },
+    "1879238852": {
+      "name": "Graveyard Shift",
+      "update": "U36",
+      "raid": false
+    },
+    "1879238859": {
+      "name": "Records of the Past",
+      "update": "U36",
+      "raid": false
+    },
+    "1879238863": {
+      "name": "Desire in the Dark",
+      "update": "U36",
+      "raid": false
+    },
+    "1879238870": {
+      "name": "Third Time's a Charm",
+      "update": "U36",
+      "raid": false
+    },
+    "1879238872": {
+      "name": "Strike Back",
+      "update": "U36",
+      "raid": false
+    },
+    "1879244589": {
+      "name": "Quarantine",
+      "update": "U38",
+      "raid": false
+    },
+    "1879244593": {
+      "name": "Toxic Treatment",
+      "update": "U38",
+      "raid": false
+    },
+    "1879244598": {
+      "name": "The Age of Rage",
+      "update": "U38",
+      "raid": false
+    },
+    "1879244600": {
+      "name": "The Madness of Crowds",
+      "update": "U38",
+      "raid": false
+    },
+    "1879244603": {
+      "name": "Night Falls on Stormreach",
+      "update": "U38",
+      "raid": false
+    },
+    "1879246055": {
+      "name": "White Plume Mountain",
+      "update": "U39",
+      "raid": false
+    },
+    "1879246057": {
+      "name": "Another Man's Treasure",
+      "update": "U39",
+      "raid": false
+    },
+    "1879246063": {
+      "name": "Kind of a Big Deal",
+      "update": "U39",
+      "raid": false
+    },
+    "1879246064": {
+      "name": "The Price of Freedom",
+      "update": "U39",
+      "raid": false
+    },
+    "1879246066": {
+      "name": "Memory Lapse",
+      "update": "U39",
+      "raid": false
+    },
+    "1879248461": {
+      "name": "A Sharn Welcome",
+      "update": "U42",
+      "raid": false
+    },
+    "1879248464": {
+      "name": "Best Laid Plans",
+      "update": "U42",
+      "raid": false
+    },
+    "1879248467": {
+      "name": "Lost at Sea",
+      "update": "U41",
+      "raid": false
+    },
+    "1879248470": {
+      "name": "Red Rain",
+      "update": "U42",
+      "raid": false
+    },
+    "1879248477": {
+      "name": "Just Business",
+      "update": "U42",
+      "raid": false
+    },
+    "1879248479": {
+      "name": "The Same Old Song",
+      "update": "U42",
+      "raid": false
+    },
+    "1879248489": {
+      "name": "Blown Deadline",
+      "update": "U42",
+      "raid": false
+    },
+    "1879248491": {
+      "name": "House of Pain",
+      "update": "U42",
+      "raid": false
+    },
+    "1879248492": {
+      "name": "No Refunds",
+      "update": "U42",
+      "raid": false
+    },
+    "1879248494": {
+      "name": "Too Hot to Handle",
+      "update": "U42",
+      "raid": true
+    },
+    "1879248501": {
+      "name": "Reach for the Sky",
+      "update": "U42",
+      "raid": false
+    },
+    "1879248526": {
+      "name": "The Cogs",
+      "update": "U42",
+      "raid": false
+    },
+    "1879248529": {
+      "name": "Ruinous Schemes",
+      "update": "U42",
+      "raid": false
+    },
+    "1879248530": {
+      "name": "Dread Sea Scrolls",
+      "update": "U52",
+      "raid": false
+    },
+    "1879248531": {
+      "name": "The Wraithcallers",
+      "update": "U42",
+      "raid": false
+    },
+    "1879248533": {
+      "name": "The Magma Must Flow",
+      "update": "U42",
+      "raid": false
+    },
+    "1879248534": {
+      "name": "Smash and Burn",
+      "update": "U42",
+      "raid": false
+    },
+    "1879248557": {
+      "name": "Security Detail",
+      "update": "U42",
+      "raid": false
+    },
+    "1879248560": {
+      "name": "Roll Call",
+      "update": "U42",
+      "raid": false
+    },
+    "1879248562": {
+      "name": "Scavenger Hunt",
+      "update": "U42",
+      "raid": false
+    },
+    "1879248564": {
+      "name": "Thralls of the Fungus Lord",
+      "update": "U42",
+      "raid": false
+    },
+    "1879250059": {
+      "name": "Project Nemesis",
+      "update": "U42",
+      "raid": true
+    },
+    "1879255025": {
+      "name": "Finding Dorris",
+      "update": "U43",
+      "raid": false
+    },
+    "1879255026": {
+      "name": "The Offshore Account",
+      "update": "U43",
+      "raid": false
+    },
+    "1879255032": {
+      "name": "Members Only",
+      "update": "U43",
+      "raid": false
+    },
+    "1879255039": {
+      "name": "Soul Survivor",
+      "update": "U43",
+      "raid": false
+    },
+    "1879255040": {
+      "name": "Safety in Numbers",
+      "update": "U43",
+      "raid": false
+    },
+    "1879255044": {
+      "name": "The Underlane Assignment",
+      "update": "U43",
+      "raid": false
+    },
+    "1879256689": {
+      "name": "The Hobgoblin Horde",
+      "update": "U44",
+      "raid": false
+    },
+    "1879256693": {
+      "name": "Watch Your Step",
+      "update": "U44",
+      "raid": false
+    },
+    "1879256700": {
+      "name": "Caged Beast",
+      "update": "U44",
+      "raid": false
+    },
+    "1879256701": {
+      "name": "Obstructing the Orcs",
+      "update": "U44",
+      "raid": false
+    },
+    "1879256703": {
+      "name": "Violent Delights",
+      "update": "U44",
+      "raid": false
+    },
+    "1879256706": {
+      "name": "Treasure Hunt",
+      "update": "U44",
+      "raid": false
+    },
+    "1879256713": {
+      "name": "The Snowpeaks",
+      "update": "U48",
+      "raid": false
+    },
+    "1879256718": {
+      "name": "The Bugbear Bandits",
+      "update": "U44",
+      "raid": false
+    },
+    "1879256719": {
+      "name": "Total Chaos",
+      "update": "U44",
+      "raid": false
+    },
+    "1879256748": {
+      "name": "The Borderlands",
+      "update": "U44",
+      "raid": false
+    },
+    "1879259098": {
+      "name": "Heart of the Problem",
+      "update": "U46",
+      "raid": false
+    },
+    "1879259099": {
+      "name": "The Sacred Bounty",
+      "update": "U46",
+      "raid": false
+    },
+    "1879259105": {
+      "name": "Rosemary's Ballad",
+      "update": "U46",
+      "raid": false
+    },
+    "1879259108": {
+      "name": "The Home of Memory",
+      "update": "U46",
+      "raid": false
+    },
+    "1879259111": {
+      "name": "Housekeeping",
+      "update": "U46",
+      "raid": false
+    },
+    "1879260004": {
+      "name": "The Promise of Fire",
+      "update": "U47",
+      "raid": false
+    },
+    "1879260005": {
+      "name": "Seizing the Dawn",
+      "update": "U49",
+      "raid": false
+    },
+    "1879260013": {
+      "name": "An Element of Chaos",
+      "update": "U49",
+      "raid": false
+    },
+    "1879260044": {
+      "name": "A Frosty Reception",
+      "update": "U48",
+      "raid": false
+    },
+    "1879260049": {
+      "name": "Witch Hunt",
+      "update": "U48",
+      "raid": false
+    },
+    "1879260050": {
+      "name": "The Endless Revels",
+      "update": "U48",
+      "raid": false
+    },
+    "1879260051": {
+      "name": "Make Believe",
+      "update": "U48",
+      "raid": false
+    },
+    "1879260053": {
+      "name": "Wake Me Up Inside",
+      "update": "U48",
+      "raid": false
+    },
+    "1879260069": {
+      "name": "The Icemount Curse",
+      "update": "U48",
+      "raid": false
+    },
+    "1879260078": {
+      "name": "Immortality Lessons",
+      "update": "U48",
+      "raid": false
+    },
+    "1879260083": {
+      "name": "Needle in a Fey Stack",
+      "update": "U48",
+      "raid": false
+    },
+    "1879260087": {
+      "name": "Quid Pro Quo",
+      "update": "U48",
+      "raid": false
+    },
+    "1879260094": {
+      "name": "The Thornwright",
+      "update": "U48",
+      "raid": false
+    },
+    "1879260107": {
+      "name": "The Feywild",
+      "update": "U48",
+      "raid": false
+    },
+    "1879260117": {
+      "name": "The Knight Who Cried Windmill",
+      "update": "U48",
+      "raid": false
+    },
+    "1879260120": {
+      "name": "The Dryad and the Demigod",
+      "update": "U48",
+      "raid": true
+    },
+    "1879260123": {
+      "name": "Hunt or Be Hunted",
+      "update": "U53",
+      "raid": true
+    },
+    "1879260125": {
+      "name": "The Legend of the Lost Locket",
+      "update": "U48",
+      "raid": false
+    },
+    "1879261808": {
+      "name": "Combatting Corruption",
+      "update": "U48",
+      "raid": false
+    },
+    "1879261813": {
+      "name": "Through the Tulgey Wood",
+      "update": "U53",
+      "raid": false
+    },
+    "1879261815": {
+      "name": "One Dame Thing After Another",
+      "update": "U53",
+      "raid": false
+    },
+    "1879263795": {
+      "name": "Legendary Vision of Destruction",
+      "update": "U47",
+      "raid": true
+    },
+    "1879263820": {
+      "name": "Legendary Lord of Blades",
+      "update": "U47",
+      "raid": true
+    },
+    "1879263821": {
+      "name": "Legendary Master Artificer",
+      "update": "U47",
+      "raid": true
+    },
+    "1879267185": {
+      "name": "Danger at Dunwater",
+      "update": "U50",
+      "raid": false
+    },
+    "1879267196": {
+      "name": "The Final Enemy",
+      "update": "U50",
+      "raid": false
+    },
+    "1879267202": {
+      "name": "Back to Basics",
+      "update": "U50",
+      "raid": false
+    },
+    "1879267204": {
+      "name": "The Haunting of Saltmarsh",
+      "update": "U50",
+      "raid": false
+    },
+    "1879267206": {
+      "name": "Swim at Your Own Risk",
+      "update": "U50",
+      "raid": false
+    },
+    "1879267207": {
+      "name": "Under the Cover of Darkness",
+      "update": "U50",
+      "raid": false
+    },
+    "1879267236": {
+      "name": "Saltmarsh",
+      "update": "U50",
+      "raid": false
+    },
+    "1879269036": {
+      "name": "Down You Go",
+      "update": "U50",
+      "raid": false
+    },
+    "1879269038": {
+      "name": "What Sleeps Below",
+      "update": "U50",
+      "raid": false
+    },
+    "1879269054": {
+      "name": "Rest for the Night",
+      "update": "U50",
+      "raid": false
+    },
+    "1879269057": {
+      "name": "The Hijacked Haul",
+      "update": "U50",
+      "raid": false
+    },
+    "1879272930": {
+      "name": "Fall of the Forbidden Temple",
+      "update": "U55",
+      "raid": false
+    },
+    "1879272936": {
+      "name": "Bullywugs and Booby Traps",
+      "update": "U55",
+      "raid": false
+    },
+    "1879272938": {
+      "name": "The Curse and the Captive Crustacean",
+      "update": "U55",
+      "raid": false
+    },
+    "1879272940": {
+      "name": "Plundering Pirates' Point",
+      "update": "U55",
+      "raid": false
+    },
+    "1879272954": {
+      "name": "The Stone Crypt Chronicle",
+      "update": "U55",
+      "raid": false
+    },
+    "1879272956": {
+      "name": "All Hail the King",
+      "update": "U55",
+      "raid": false
+    },
+    "1879272961": {
+      "name": "Trials of the Triceratops",
+      "update": "U55",
+      "raid": false
+    },
+    "1879272963": {
+      "name": "Wild Thing",
+      "update": "U55",
+      "raid": false
+    },
+    "1879272996": {
+      "name": "The Trouble with Tar Pits",
+      "update": "U55",
+      "raid": false
+    },
+    "1879272999": {
+      "name": "Whispers of Return",
+      "update": "U55",
+      "raid": false
+    },
+    "1879273000": {
+      "name": "Captive of the Hidden God",
+      "update": "U55",
+      "raid": false
+    },
+    "1879273008": {
+      "name": "Spiders and Flies",
+      "update": "U55",
+      "raid": false
+    },
+    "1879273037": {
+      "name": "Skeletons in the Closet",
+      "update": "U55",
+      "raid": true
+    },
+    "1879273040": {
+      "name": "The Isle of Dread",
+      "update": "U55",
+      "raid": false
+    },
+    "1879282181": {
+      "name": "The Hand and the Eyes",
+      "update": "U57",
+      "raid": false
+    },
+    "1879282182": {
+      "name": "Growing Pains",
+      "update": "U57",
+      "raid": false
+    },
+    "1879282190": {
+      "name": "Order in the Court!",
+      "update": "U57",
+      "raid": false
+    },
+    "1879282192": {
+      "name": "Three Paths to Battle",
+      "update": "U57",
+      "raid": false
+    },
+    "1879282193": {
+      "name": "Army of Eternal Night",
+      "update": "U57",
+      "raid": false
+    },
+    "1879282557": {
+      "name": "Temple of Elemental Evil: Fire Node",
+      "update": "U56",
+      "raid": false
+    },
+    "1879282559": {
+      "name": "ToEE: Air Node",
+      "update": "U56",
+      "raid": false
+    },
+    "1879282561": {
+      "name": "ToEE: Depths of the Temple",
+      "update": "U56",
+      "raid": false
+    },
+    "1879282562": {
+      "name": "Temple of Elemental Evil: Water Node",
+      "update": "U56",
+      "raid": false
+    },
+    "1879282563": {
+      "name": "ToEE: Earth Node",
+      "update": "U56",
+      "raid": false
+    },
+    "1879282564": {
+      "name": "ToEE: First Level and Earth Temple",
+      "update": "U56",
+      "raid": false
+    },
+    "1879282565": {
+      "name": "ToEE: Lower Temple Complex",
+      "update": "U56",
+      "raid": false
+    },
+    "1879283270": {
+      "name": "What Dreams May Come",
+      "update": "U61",
+      "raid": false
+    },
+    "1879283272": {
+      "name": "Kill Ten Rats",
+      "update": "U58",
+      "raid": false
+    },
+    "1879283278": {
+      "name": "Paper Trail",
+      "update": "U61",
+      "raid": false
+    },
+    "1879283281": {
+      "name": "The Devils to Pay",
+      "update": "U61",
+      "raid": false
+    },
+    "1879283288": {
+      "name": "Party 101",
+      "update": "U61",
+      "raid": false
+    },
+    "1879283292": {
+      "name": "Fire Over Morgrave",
+      "update": "U61",
+      "raid": true
+    },
+    "1879283297": {
+      "name": "Vecna Unleashed",
+      "update": "U61",
+      "raid": false
+    },
+    "1879283298": {
+      "name": "Grand Theft Aureon",
+      "update": "U61",
+      "raid": false
+    },
+    "1879283300": {
+      "name": "Turn the Page",
+      "update": "U61",
+      "raid": false
+    },
+    "1879283309": {
+      "name": "The Bark and the Blade",
+      "update": "U61",
+      "raid": false
+    },
+    "1879283315": {
+      "name": "The Evil We Know",
+      "update": "U61",
+      "raid": false
+    },
+    "1879283318": {
+      "name": "Enemy of My Enemy",
+      "update": "U61",
+      "raid": false
+    },
+    "1879283325": {
+      "name": "Vecna Denied",
+      "update": "U61",
+      "raid": false
+    },
+    "1879283327": {
+      "name": "Law and Order",
+      "update": "U61",
+      "raid": false
+    },
+    "1879283331": {
+      "name": "Taken in Hand",
+      "update": "U61",
+      "raid": false
+    },
+    "1879287711": {
+      "name": "Rats in a Cage",
+      "update": "U71",
+      "raid": false
+    },
+    "1879287713": {
+      "name": "The Darkness and the Light",
+      "update": "U71",
+      "raid": false
+    },
+    "1879287714": {
+      "name": "The Knife's Edge",
+      "update": "U71",
+      "raid": false
+    },
+    "1879287720": {
+      "name": "The Wizard's Labyrinth",
+      "update": "U71",
+      "raid": false
+    },
+    "1879287732": {
+      "name": "Fred's First Date",
+      "update": "U67",
+      "raid": false
+    },
+    "1879287737": {
+      "name": "Too Many Cooks",
+      "update": "U67",
+      "raid": false
+    },
+    "1879287738": {
+      "name": "This Old Haunt",
+      "update": "U67",
+      "raid": false
+    },
+    "1879287815": {
+      "name": "Stolen Power",
+      "update": "U63",
+      "raid": false
+    },
+    "1879287817": {
+      "name": "Pilgrims' Peril",
+      "update": "U63",
+      "raid": false
+    },
+    "1879287819": {
+      "name": "Horde of the Illithid Controller",
+      "update": "U63",
+      "raid": false
+    },
+    "1879287822": {
+      "name": "Astral Ambush",
+      "update": "U63",
+      "raid": false
+    },
+    "1879288032": {
+      "name": "Catastrophe",
+      "update": "U65",
+      "raid": false
+    },
+    "1879288421": {
+      "name": "The Chronoscope (Legendary)",
+      "update": "U64",
+      "raid": true
+    },
+    "1879289580": {
+      "name": "Death Hosts This Banquet",
+      "update": "U69",
+      "raid": false
+    },
+    "1879289585": {
+      "name": "Oghma's Song",
+      "update": "U69",
+      "raid": false
+    },
+    "1879289586": {
+      "name": "The Safehold",
+      "update": "U69",
+      "raid": false
+    },
+    "1879289589": {
+      "name": "The Key to the Mythal",
+      "update": "U69",
+      "raid": false
+    },
+    "1879289602": {
+      "name": "The Zulkir's Plan",
+      "update": "U69",
+      "raid": false
+    },
+    "1879289607": {
+      "name": "The House of Gems",
+      "update": "U69",
+      "raid": false
+    },
+    "1879289610": {
+      "name": "Secrets of the Red Wizards",
+      "update": "U69",
+      "raid": false
+    },
+    "1879289611": {
+      "name": "Voices of the Dead",
+      "update": "U69",
+      "raid": false
+    },
+    "1879289613": {
+      "name": "Times Long Past",
+      "update": "U69",
+      "raid": false
+    },
+    "1879289615": {
+      "name": "Seeds of Decay",
+      "update": "U69",
+      "raid": false
+    },
+    "1879289617": {
+      "name": "Portal to Below",
+      "update": "U69",
+      "raid": false
+    },
+    "1879289627": {
+      "name": "Ettercap Incursion",
+      "update": "U69",
+      "raid": false
+    },
+    "1879289629": {
+      "name": "Book Burning",
+      "update": "U69",
+      "raid": false
+    },
+    "1879289639": {
+      "name": "Threats Old and New",
+      "update": "U69",
+      "raid": true
+    },
+    "1879289656": {
+      "name": "The Ruins of Myth Drannor",
+      "update": "U69",
+      "raid": false
+    },
+    "1879293906": {
+      "name": "Den of Vipers",
+      "update": "U72",
+      "raid": true
+    },
+    "1879295216": {
+      "name": "Land of Lamordia",
+      "update": "U75",
+      "raid": false
+    },
+    "1879295652": {
+      "name": "The Body Snatchers",
+      "update": "U75",
+      "raid": false
+    },
+    "1879295657": {
+      "name": "Special Delivery",
+      "update": "U75",
+      "raid": false
+    },
+    "1879295660": {
+      "name": "Beneath the City Streets",
+      "update": "U75",
+      "raid": false
+    },
+    "1879295661": {
+      "name": "The Wish",
+      "update": "U75",
+      "raid": false
+    },
+    "1879295664": {
+      "name": "The Proper Authorities",
+      "update": "U75",
+      "raid": false
+    },
+    "1879295666": {
+      "name": "Locked Away (Part Two)",
+      "update": "U75",
+      "raid": false
+    },
+    "1879295670": {
+      "name": "A Light in the Attic",
+      "update": "U75",
+      "raid": false
+    },
+    "1879295675": {
+      "name": "Body and Mind",
+      "update": "U77",
+      "raid": false
+    },
+    "1879295679": {
+      "name": "Zoo Creeper",
+      "update": "U75",
+      "raid": false
+    },
+    "1879295685": {
+      "name": "Cold Snap",
+      "update": "U75",
+      "raid": false
+    },
+    "1879295690": {
+      "name": "Locked Away (Part One)",
+      "update": "U75",
+      "raid": false
+    },
+    "1879295698": {
+      "name": "Snowfall and Sunlight",
+      "update": "U75",
+      "raid": false
+    },
+    "1879295700": {
+      "name": "A Miner Sacrifice",
+      "update": "U75",
+      "raid": false
+    },
+    "1879295702": {
+      "name": "Ends and Means",
+      "update": "U75",
+      "raid": false
+    },
+    "1879295797": {
+      "name": "Sleeping with the Fishes",
+      "update": "U73",
+      "raid": false
+    },
+    "1879295798": {
+      "name": "Dinosaur Crisis",
+      "update": "U73",
+      "raid": false
+    },
+    "1879295808": {
+      "name": "Toil and Trouble",
+      "update": "U73",
+      "raid": false
+    },
+    "1879295811": {
+      "name": "The Covered Culvert",
+      "update": "U73",
+      "raid": false
+    },
+    "1879295817": {
+      "name": "Relentless",
+      "update": "U75",
+      "raid": true
+    },
+    "1879300838": {
+      "name": "The Final Draw",
+      "update": "U79",
+      "raid": false
+    },
+    "1879300840": {
+      "name": "Thrall of Duty",
+      "update": "U79",
+      "raid": false
+    },
+    "1879300846": {
+      "name": "Going Rogue",
+      "update": "U79",
+      "raid": false
+    },
+    "1879300849": {
+      "name": "Burning Down the House",
+      "update": "U79",
+      "raid": false
+    },
+    "1879300855": {
+      "name": "Wish Upon a Card",
+      "update": "U79",
+      "raid": false
+    },
+    "1879300858": {
+      "name": "Time Flies",
+      "update": "U78",
+      "raid": false
+    },
+    "1879301908": {
+      "name": "Time Flies",
+      "update": "U78",
+      "raid": false
+    },
+    "1879303593": {
+      "name": "Hideous to Behold",
+      "update": "U81",
+      "raid": false
+    },
+    "1879303596": {
+      "name": "Tower of Vengeance",
+      "update": "U81",
+      "raid": false
+    },
+    "1879303597": {
+      "name": "The Price of an Egg",
+      "update": "U81",
+      "raid": false
+    },
+    "1879303608": {
+      "name": "Demon in the Rough",
+      "update": "U81",
+      "raid": false
+    },
+    "1879303610": {
+      "name": "A Blood Pact",
+      "update": "U81",
+      "raid": false
+    },
+    "1879303626": {
+      "name": "Back to the Abyss",
+      "update": "U81",
+      "raid": false
+    },
+    "1879303627": {
+      "name": "The Fetid Wedding",
+      "update": "U81",
+      "raid": false
+    },
+    "1879303632": {
+      "name": "Flocked Together",
+      "update": "U81",
+      "raid": false
+    },
+    "1879303635": {
+      "name": "For Want of a Heart",
+      "update": "U81",
+      "raid": false
+    },
+    "1879303636": {
+      "name": "Stealing from Sorcere",
+      "update": "U81",
+      "raid": false
+    },
+    "1879303667": {
+      "name": "A Long Way to Mushrooms",
+      "update": "U81",
+      "raid": false
+    },
+    "1879303674": {
+      "name": "If It Wasn't For Bad Luck",
+      "update": "U81",
+      "raid": false
+    },
+    "1879303676": {
+      "name": "Raiding the Raiders",
+      "update": "U81",
+      "raid": false
+    },
+    "1879303683": {
+      "name": "Terror of the Demon Lords",
+      "update": "U81",
+      "raid": true
+    },
+    "1879305547": {
+      "name": "The Darklake",
+      "update": "U81",
+      "raid": false
+    }
+  },
+  "packs": {
+    "Masterminds of Sharn": "U42",
+    "The Soul Splitter": "U43",
+    "Terror of Demogorgon": "U81",
+    "Vecna Unleashed": "U61",
+    "The Dreaming Dark": "U2",
+    "Keep on the Borderlands": "U44",
+    "Fables of the Feywild": "U48",
+    "Slice of Life": "U67",
+    "Magic of Myth Drannor": "U69",
+    "The Chill of Ravenloft": "U75",
+    "Tavern Tales": "U73",
+    "The Dragons' Hand": "U79",
+    "Secrets of the Artificers": "U11",
+    "Sinister Secret of Saltmarsh": "U50",
+    "Isle of Dread": "U55",
+    "Grip of the Hidden Hand": "U57",
+    "The Temple of Elemental Evil": "U25",
+    "Menace of the Underdark": "U14",
+    "Shadowfell Conspiracy": "U19",
+    "Against the Slave Lords": "U32",
+    "The High Road of Shadows": "U16",
+    "Shadow Under Thunderholme": "U21",
+    "The Dragonblood Prophecy": "U35",
+    "Hunter and Hunted": "U53",
+    "Attack on Stormreach": "U8",
+    "The Druid's Deep": "U15",
+    "The Mines of Tethyamar": "U36",
+    "The Devil's Gambit": "U28",
+    "Fall of the Night Brigade": "U71",
+    "Peril of the Planar Eyes": "U49",
+    "The Lost Gatekeepers": "U46",
+    "Reign of Madness": "U10",
+    "Disciples of Rage": "U38",
+    "Ravenloft": "U37",
+    "White Plume Mountain and Other Tales": "U39",
+    "Phiarlan Carnival": "U5",
+    "Harbinger of Madness": "U9",
+    "The Inspired Quarter": "U1",
+    "Heart of Madness": "U24",
+    "The Red Fens": "U6",
+    "Sentinels of Stormreach": "U4",
+    "Trials of the Archons": "U27",
+    "Eveningstar Challenge Pack": "U14",
+    "Fall Festival Event": "U33",
+    "Haunted Halls of Eveningstar": "U21",
+    "Snowpeaks Festival Event": "U48"
+  },
+  "sagas": {
+    "Cogs Explorer Dungeons (Heroic)": "U42",
+    "Fables of the Feywild (Heroic)": "U48",
+    "Isle of Dread (Heroic)": "U55",
+    "Magic of Myth Drannor (Heroic)": "U69",
+    "Masterminds of Sharn (Heroic)": "U42",
+    "Mists of Ravenloft (Heroic)": "U37",
+    "Sinister Secret of Saltmarsh (Heroic)": "U50",
+    "Terror of Demogorgon (Heroic)": "U81",
+    "The Chill of Ravenloft (Heroic)": "U75",
+    "The Pirates of the Thunder Sea (Heroic)": "U4",
+    "Vecna Unleashed (Heroic)": "U61",
+    "Menace of the Underdark (Epic)": "U14",
+    "The End of Eberron (Epic)": "U14",
+    "Cogs Explorer Dungeons (Epic)": "U42",
+    "Fables of the Feywild (Legendary)": "U48",
+    "Isle of Dread (Legendary)": "U55",
+    "Magic of Myth Drannor (Legendary)": "U69",
+    "Masterminds of Sharn (Legendary)": "U42",
+    "Mists of Ravenloft (Epic)": "U37",
+    "Sinister Secret of Saltmarsh (Legendary)": "U50",
+    "Terror of Demogorgon (Legendary)": "U81",
+    "The Chill of Ravenloft (Legendary)": "U75",
+    "Vecna Unleashed (Legendary)": "U61"
+  }
+}

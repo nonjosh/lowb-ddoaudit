@@ -76,7 +76,10 @@ import {
   completionKey,
   formatLevelRange,
   getPackName,
+  getPackUpdate,
+  getQuestUpdate,
   getSagaNames,
+  getSagaUpdate,
   groupLabel,
   groupQuestRows,
   isWildernessQuest,
@@ -386,6 +389,8 @@ interface QuestRowProps {
   showPack: boolean
   /** Set when the selected character is inside this quest right now. */
   liveSince?: string | null
+  /** Group header update; the row hides a duplicate badge. */
+  parentUpdate?: string | null
   trAt: string | null
   now: number
   occupants: Array<{
@@ -398,12 +403,14 @@ interface QuestRowProps {
   onToggle: (row: QuestRowModel, finished: boolean) => void
 }
 
-function QuestRow({ row, entry, busy, query, showSagaBadge, showPack, liveSince, trAt, now, occupants, onToggle }: QuestRowProps) {
+function QuestRow({ row, entry, busy, query, showSagaBadge, showPack, liveSince, parentUpdate, trAt, now, occupants, onToggle }: QuestRowProps) {
   const finished = entry?.finished === true
   const latestDuration = formatDuration(entry?.durationsMs?.[0])
   const ransack = getRansackStatus(entry?.history ?? [], now, trAt)
   const sagaNames = showSagaBadge ? getSagaNames(row.quest) : []
   const packName = showPack ? getPackName(row.quest) : null
+  const questUpdate = getQuestUpdate(row.quest)
+  const showQuestUpdate = questUpdate !== null && questUpdate !== parentUpdate
 
   return (
     <TableRow hover>
@@ -417,6 +424,11 @@ function QuestRow({ row, entry, busy, query, showSagaBadge, showPack, liveSince,
       </TableCell>
       <TableCell>
         <Stack direction="row" useFlexGap flexWrap="wrap" spacing={1} alignItems="center">
+          {showQuestUpdate && (
+            <Typography component="span" variant="caption" color="text.secondary">
+              [{questUpdate}]
+            </Typography>
+          )}
           <Link
             href={getQuestWikiUrl(row.quest.name)}
             target="_blank"
@@ -1206,7 +1218,7 @@ export default function AdventureLog() {
   const characterEntries = useMemo(() => Object.values(characterCompletions), [characterCompletions])
   const selectedCharacter = characterId ? CHARACTERS[characterId] : undefined
   const selectedLevel = characterId ? (characterData[characterId]?.total_level ?? null) : null
-  const renderRow = (row: QuestRowModel) => (
+  const renderRow = (row: QuestRowModel, parentUpdate: string | null = null) => (
     <QuestRow
       key={row.key}
       row={row}
@@ -1216,6 +1228,7 @@ export default function AdventureLog() {
       showSagaBadge={!sagasOnly}
       showPack={viewMode === 'recent'}
       liveSince={viewMode === 'recent' && liveKeys.has(row.key) ? (activity[characterId]?.since ?? null) : null}
+      parentUpdate={parentUpdate}
       trAt={trAt}
       now={now}
       occupants={occupantsByKey.get(row.key) ?? []}
@@ -1488,7 +1501,7 @@ export default function AdventureLog() {
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {viewMode === 'recent' && recentRows.map(renderRow)}
+                  {viewMode === 'recent' && recentRows.map((row) => renderRow(row))}
                   {renderedGroups.map((group) => {
                         const expanded =
                           expandedGroups.has(group.id) ||
@@ -1498,6 +1511,12 @@ export default function AdventureLog() {
                         const allDone = total > 0 && done === total
                         const someDone = done > 0 && !allDone
                         const bulkBusy = bulkGroupId === group.id
+                        const groupUpdate =
+                          group.kind === 'pack'
+                            ? getPackUpdate(group.label)
+                            : group.kind === 'saga'
+                              ? getSagaUpdate(group.label)
+                              : null
 
                         return (
                           <Fragment key={group.id}>
@@ -1531,6 +1550,11 @@ export default function AdventureLog() {
                               <TableCell colSpan={3}>
                                 <Stack direction="row" useFlexGap flexWrap="wrap" spacing={1} alignItems="center">
                                   {expanded ? <ExpandMoreIcon fontSize="small" /> : <ChevronRightIcon fontSize="small" />}
+                                  {groupUpdate && (
+                                    <Typography variant="caption" color="text.secondary">
+                                      [{groupUpdate}]
+                                    </Typography>
+                                  )}
                                   <Typography
                                     variant="body2"
                                     sx={{
@@ -1572,7 +1596,7 @@ export default function AdventureLog() {
                                 </Typography>
                               </TableCell>
                             </TableRow>
-                            {expanded && group.rows.map(renderRow)}
+                            {expanded && group.rows.map((row) => renderRow(row, groupUpdate))}
                           </Fragment>
                         )
                       })}

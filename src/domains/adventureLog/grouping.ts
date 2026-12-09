@@ -1,4 +1,5 @@
 import type { Quest } from '@/api/ddoAudit'
+import questUpdatesData from '@/data/questUpdates.json'
 import groupingsData from '@/data/questGroupings.json'
 
 interface GroupingEntry {
@@ -59,8 +60,35 @@ const GROUPINGS = groupingsData as GroupingFile
 const CACHED_GROUPINGS: Record<string, GroupingEntry> = GROUPINGS.quests
 const SAGA_BANDS: Record<string, QuestBand> = GROUPINGS.sagaBands ?? {}
 
+interface QuestUpdateRecord {
+  update: string
+}
+
+interface QuestUpdatesFile {
+  quests?: Record<string, QuestUpdateRecord>
+  packs?: Record<string, string>
+  sagas?: Record<string, string>
+}
+
+const UPDATES = questUpdatesData as QuestUpdatesFile
+
 export function getSagaNames(quest: Quest): string[] {
   return CACHED_GROUPINGS[quest.id]?.sagas ?? []
+}
+
+/** Update where the wiki first lists this quest; base-game quests have none. */
+export function getQuestUpdate(quest: Quest): string | null {
+  return UPDATES.quests?.[quest.id]?.update ?? null
+}
+
+/** Update shared by most of the pack's current quests; base-game packs have none. */
+export function getPackUpdate(pack: string | null | undefined): string | null {
+  return pack ? (UPDATES.packs?.[pack] ?? null) : null
+}
+
+/** Update that introduced the saga; multi-pack or mixed sagas have no entry. */
+export function getSagaUpdate(sagaName: string): string | null {
+  return UPDATES.sagas?.[sagaName] ?? null
 }
 
 /** True for upstream records that are adventure areas, not instanced quests. */

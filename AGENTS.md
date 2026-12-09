@@ -146,6 +146,22 @@ src/
 
 - Quest and area responses are fetched from DDO Audit at runtime, cached client-side for 24 hours, and can fall back to stale cached data if the network request fails.
 
+### Quest update versions
+
+`src/data/questUpdates.json` snapshots quest id -> `{ name, update, raid }`, plus
+adventure pack and saga name -> update, parsed from
+`https://ddowiki.com/page/Quests_by_update` (through the Jina reader proxy; ddowiki blocks
+direct requests). Rebuild it after a new update ships with
+`npx tsx scripts/build-quest-updates.ts`. It prints names it could not resolve, has a
+30 s fetch timeout, and fails on an empty parse, a lost base-game section, or a moved
+regression-check raid. Keep quest **ids** as keys: API names are not unique
+(`Tangleroot Gorge` and `Time Flies` each appear twice). Base-game packs and quests stay
+unbadged, and a pack takes the most common labelled update so one prelude quest
+(Shadowfell Conspiracy's U18) does not flip the header. One explicit override labels
+The Temple of Elemental Evil U25, because U56 replaced its retired quests; remove it once
+the wiki/API can express that. The raid timer card and the
+Adventure Log pack/saga headers and rows read this snapshot.
+
 ### Quests or areas missing from DDO Audit
 
 When a new quest/raid is not yet in the DDO Audit API (or upstream data is wrong), add temporary client-side data, then remove it once upstream catches up:
@@ -370,6 +386,9 @@ Add to appropriate domain in `src/domains/` (e.g., raid logic → `raids/raidLog
 1. Check for TypeScript errors: `npm run lint`
 2. Verify in browser (dev server auto-refreshes)
 3. Test production build: `npm run build && npm run preview`
+
+If `npm run lint` reports errors under `.references/` (local, gitignored reference
+checkouts), lint the touched files instead — that directory is not part of this repo.
 
 ## Notes for Agents
 
