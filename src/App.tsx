@@ -17,6 +17,7 @@ import GreenSteelCrafting from '@/pages/GreenSteelCrafting'
 import LegendaryGreenSteelCrafting from '@/pages/LegendaryGreenSteelCrafting'
 import ItemWiki from '@/pages/ItemWiki'
 import PuzzleSolverPage from '@/pages/PuzzleSolverPage'
+import TrPlanner from '@/pages/TrPlanner'
 import TroveExplorer from '@/pages/TroveExplorer'
 import ViktraniumCrafting from '@/pages/ViktraniumCrafting'
 
@@ -45,6 +46,7 @@ function App() {
                       <Route path="/puzzles/:slug" element={<PuzzleSolverPage />} />
                       {/* Other tools */}
                       <Route path="/tools/converter" element={<CurrencyConverter />} />
+                      <Route path="/tools/tr-planner" element={<TrPlanner />} />
                       <Route path="/trove/explorer" element={<TroveExplorer />} />
                       {/* Redirects for backward compatibility */}
                       <Route path="/wiki" element={<Navigate to="/gear/wiki" replace />} />

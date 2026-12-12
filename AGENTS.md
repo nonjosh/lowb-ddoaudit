@@ -48,7 +48,8 @@ src/
 │   ├── lfm/             # LFM (Looking for More) components
 │   ├── raids/           # Raid timer components
 │   ├── remarks/         # Find character dialog + note badges
-│   └── shared/          # Reusable shared components
+│   ├── shared/          # Reusable shared components
+│   └── trPlanner/       # TR Leveling Planner UI (skills + feats)
 ├── config/              # Configuration (character mappings)
 ├── contexts/            # React contexts for state management
 ├── data/                # Static data files
@@ -59,7 +60,8 @@ src/
 │   ├── gearPlanner/     # Gear optimization logic
 │   ├── lfm/             # LFM helper functions
 │   ├── quests/          # Quest helper functions
-│   └── raids/           # Raid grouping and timer logic
+│   ├── raids/           # Raid grouping and timer logic
+│   └── trPlanner/       # Heroic 1-20 TR skill & feat optimizer
 ├── hooks/               # Custom React hooks
 ├── pages/               # Page-level components
 ├── storage/             # IndexedDB storage (Dexie)
@@ -79,6 +81,10 @@ src/
     ├── ddo-legendary-green-steel/ # Legendary Green Steel crafting
     ├── ddo-viktranium-crafting/   # Viktranium crafting
     ├── ddo-weapon-styles/   # Weapon fighting styles
+    ├── ddo-character-build/ # Races, Iconics, multiclass splits, alignment, BAB
+    ├── ddo-skills/          # Skill points, tome timing, half-rank caps
+    ├── ddo-feats/           # Heroic feat slots, prereqs, anti-requisites
+    ├── ddo-tr-planner/      # TR Leveling Planner solver & UI architecture
     ├── ddo-trove-data/      # Trove inventory data format
     ├── ddo-audit-api/       # DDO Audit REST API integration
     ├── ddo-gear-planner-data/ # DDO Gear Planner data source
@@ -199,6 +205,7 @@ That cron entry lives in the user's crontab, not in the repo or in OpenCode, so 
 | `/gear/planner`    | Gear Planner | Optimize gear sets          |
 | `/trove/explorer`  | Trove Explorer | Browse imported shared bank, personal bank, and inventory snapshots |
 | `/tools/converter` | Converter    | Convert Points, Shards, HKD |
+| `/tools/tr-planner` | TR Planner  | Optimize Heroic 1–20 class order for skill points & feats |
 
 **Note**: Old routes (`/wiki`, `/wishlist`, `/planner`) redirect to new paths for backward compatibility.
 
@@ -420,6 +427,10 @@ DDO game mechanics are documented as Copilot agent skills that are automatically
 | `ddo-audit-api`             | DDO Audit REST API endpoints, data types                | `src/api/ddoAudit/`                          |
 | `ddo-adventure-log`         | Completion inference, poller rules, Firestore schema    | `server/`, `src/pages/AdventureLog.tsx`      |
 | `ddo-gear-planner-data`     | Gear Planner JSON data source, caching                  | `src/api/ddoGearPlanner/`                    |
+| `ddo-character-build`       | Races, Iconics, class/archetype splits, alignment, BAB  | `src/domains/trPlanner/ddoData.ts`           |
+| `ddo-skills`                | Skill point formulas, tome `L-1` timing, half-rank caps | `src/domains/trPlanner/ddoData.ts`, `skillSolver.ts` |
+| `ddo-feats`                 | Heroic feat slots, prereq chains, anti-requisites       | `src/domains/trPlanner/featData.ts`, `featSolver.ts` |
+| `ddo-tr-planner`            | TR Planner solver, drag-and-drop evaluators & UI        | `src/domains/trPlanner/`, `src/pages/TrPlanner.tsx` |
 | `ddo-wiki`                  | DDO Wiki URL patterns, linking conventions              | `src/components/shared/DdoWikiLink.tsx`      |
 
 ### When to Update Game Logic Skills

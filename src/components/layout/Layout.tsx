@@ -62,6 +62,7 @@ export default function Layout({ children }: LayoutProps) {
       ],
     },
     { label: 'Trove Explorer', path: '/trove/explorer' },
+    { label: 'TR Planner', path: '/tools/tr-planner' },
   ]
 
   const converterNav = {
@@ -116,7 +117,7 @@ export default function Layout({ children }: LayoutProps) {
               DDO AUDIT
             </Typography>
 
-            <Box sx={{ flexGrow: 1, display: 'flex', gap: 1 }}>
+            <Box sx={{ flexGrow: 1, display: 'flex', flexWrap: 'wrap', gap: 1 }}>
               {navEntries.map((entry) => {
                 if (isNavGroup(entry)) {
                   const isActive = isGroupActive(entry)
@@ -127,7 +128,9 @@ export default function Layout({ children }: LayoutProps) {
                         variant={isActive ? 'contained' : 'text'}
                         color={isActive ? 'primary' : 'inherit'}
                         endIcon={<ArrowDropDownIcon />}
-                        sx={{ my: 2 }}
+                        aria-haspopup="true"
+                        aria-expanded={openMenu === entry.label}
+                        sx={{ my: 1, whiteSpace: 'nowrap' }}
                       >
                         {getActiveGroupLabel(entry)}
                       </Button>
