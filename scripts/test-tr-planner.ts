@@ -538,6 +538,111 @@ function runPhase2Tests() {
   assert.equal(sanitized!.skillPriorities[0].targetRank, 23)
   console.log('PASS Phase 2 Review regression tests (milestone, large split, repeats, sanitizer)')
 
+  // 12. Dragging the only Wizard level when Quicken Spell is pinned to its Wiz Bonus slot
+  const wizQuickenBase: TrPlannerConfig = {
+    ...TR_PLANNER_PRESETS[0].config,
+    requiredFeats: [{ featId: 'quicken' }],
+  }
+  const rWizInit = optimizeTrPlan(wizQuickenBase, assignFeatsToSequence)
+  assert.equal(rWizInit.feasible, true)
+  const wizLv = rWizInit.sequence.indexOf('wizard') + 1
+  const wizSlot = rWizInit.rows[wizLv - 1].availableFeatSlots.find((s) => s.pool === 'wizard')!
+  assert.ok(wizSlot, 'Wizard 1 level must have a wizard bonus feat slot')
+
+  const wizPinnedCfg: TrPlannerConfig = {
+    ...wizQuickenBase,
+    requiredFeats: [{ featId: 'quicken', pinLevel: wizLv, pinSlotIndex: wizSlot.slotIndex }],
+  }
+  const rWizPinned = optimizeTrPlan(wizPinnedCfg, assignFeatsToSequence)
+  assert.equal(rWizPinned.feasible, true)
+
+  const wizSwapMap = evaluateClassLevelSwaps(wizLv, rWizPinned, wizPinnedCfg, assignFeatsToSequence)
+  const validWizSwap = Array.from(wizSwapMap.entries()).find(([, ev]) => ev.mode === 'swap')
+  assert.ok(
+    validWizSwap,
+    'Dragging the only Wizard level with Quicken Spell pinned to Wiz Bonus must allow valid swaps',
+  )
+  const [newWizLv, wizSwapEv] = validWizSwap!
+  assert.equal(
+    wizSwapEv.adjustedRequiredFeats?.[0].pinLevel,
+    newWizLv,
+    'Quicken Spell pinLevel must remap to the new Wizard level',
+  )
+  const rAfterWizSwap = optimizeTrPlan(
+    {
+      ...wizPinnedCfg,
+      pinnedLevels: {
+        [wizLv]: wizSwapEv.swappedSeq![wizLv - 1],
+        [newWizLv]: 'wizard',
+      },
+      requiredFeats: wizSwapEv.adjustedRequiredFeats!,
+    },
+    assignFeatsToSequence,
+    { preferredSequence: wizSwapEv.swappedSeq },
+  )
+  assert.equal(rAfterWizSwap.feasible, true, 'Plan must remain feasible after swapping Wizard 1')
+  const quickenAfter = rAfterWizSwap.featAssignment!.assignments.find((f) => f.featId === 'quicken')!
+  assert.equal(quickenAfter.level, newWizLv, 'Quicken Spell must follow Wizard 1 to its new level')
+  assert.equal(quickenAfter.pool, 'wizard', 'Quicken Spell must stay in the Wizard Bonus slot')
+  console.log(`PASS Phase 2 Dragging Wizard 1 remaps pinned Quicken Spell (Lv ${wizLv} -> Lv ${newWizLv})`)
+
+  // 12b. pinSlotIndex follows the new Wizard Bonus slot; maxLevel below the new level is cleared;
+  //      'any'-pool pins stay put; no pins => same array identity
+  const newWizSlot = rAfterWizSwap.rows[newWizLv - 1].availableFeatSlots.find((s) => s.pool === 'wizard')!
+  assert.equal(
+    wizSwapEv.adjustedRequiredFeats![0].pinSlotIndex,
+    newWizSlot.slotIndex,
+    'pinSlotIndex must equal the new Wizard Bonus slot index',
+  )
+  const maxLvCfg: TrPlannerConfig = {
+    ...wizPinnedCfg,
+    requiredFeats: [{ featId: 'quicken', pinLevel: wizLv, pinSlotIndex: wizSlot.slotIndex, maxLevel: wizLv }],
+  }
+  const rMaxLv = optimizeTrPlan(maxLvCfg, assignFeatsToSequence)
+  assert.equal(rMaxLv.feasible, true, 'Wizard 1 pinned with maxLevel = wizLv must be feasible')
+  const maxLvSwap = Array.from(
+    evaluateClassLevelSwaps(wizLv, rMaxLv, maxLvCfg, assignFeatsToSequence).entries(),
+  ).find(([lv, ev]) => ev.mode === 'swap' && lv > wizLv)
+  assert.ok(maxLvSwap, 'Expected at least one valid later-level swap for Wizard 1')
+  assert.equal(
+    maxLvSwap[1].adjustedRequiredFeats![0].maxLevel,
+    undefined,
+    'maxLevel below the new level must be cleared',
+  )
+  assert.ok(
+    maxLvSwap[1].reason.includes('pinned feat max level cleared'),
+    'Swap reason must disclose cleared maxLevel',
+  )
+
+  const generalPinCfg: TrPlannerConfig = {
+    ...wizQuickenBase,
+    requiredFeats: [{ featId: 'quicken', pinLevel: 1 }],
+  }
+  const rGeneralPin = optimizeTrPlan(generalPinCfg, assignFeatsToSequence)
+  assert.equal(rGeneralPin.feasible, true, 'Quicken pinned to Lv 1 General slot must be feasible')
+  const quickenGeneralAssign = rGeneralPin.featAssignment!.assignments.find((f) => f.featId === 'quicken')!
+  assert.equal(quickenGeneralAssign.pool, 'any', 'Lv 1 Quicken must be in General (any) pool')
+  const generalSwaps = evaluateClassLevelSwaps(2, rGeneralPin, generalPinCfg, assignFeatsToSequence)
+  let checkedGeneralSwap = false
+  for (const ev of generalSwaps.values()) {
+    if (ev.mode === 'swap') {
+      checkedGeneralSwap = true
+      assert.equal(ev.adjustedRequiredFeats![0].pinLevel, 1, "'any'-pool pin must not move")
+    }
+  }
+  assert.ok(checkedGeneralSwap, 'Expected at least one valid swap with General-pinned feat')
+
+  const noPinSwaps = evaluateClassLevelSwaps(2, rWizInit, wizQuickenBase, assignFeatsToSequence)
+  let checkedNoPinSwap = false
+  for (const ev of noPinSwaps.values()) {
+    if (ev.mode === 'swap') {
+      checkedNoPinSwap = true
+      assert.equal(ev.adjustedRequiredFeats, wizQuickenBase.requiredFeats, 'No pins => same array identity')
+    }
+  }
+  assert.ok(checkedNoPinSwap, 'Expected at least one valid swap with unpinned feat')
+  console.log('PASS Phase 2 Remap polish (pinSlotIndex, maxLevel clear, any-pool, identity)')
+
   console.log('ALL PHASE 2 TESTS PASSED!')
 }
 

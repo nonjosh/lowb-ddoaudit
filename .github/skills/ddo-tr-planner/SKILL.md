@@ -25,5 +25,5 @@ For underlying DDO game rules, see the domain skills:
 - **Feat Scheduler (`assignFeatsToSequence`):** Earliest-level branch-and-bound weighted by user feat priority order, enforcing `pinLevel`, `pinSlotIndex`, `maxLevel`, bonus pools, BAB, abilities, class levels, skill caps, and prerequisite ordering.
 - **Interactive Drag-and-Drop:**
   - `evaluateFeatSlotDrop` validates feat moves/swaps (pool, BAB, abilities, class levels, skill caps, prereq/dependent ordering, bidirectional swap compatibility).
-  - `evaluateClassLevelSwaps` validates class level swaps while guaranteeing Iconic Lv 1, milestone cap, all feat constraints, and every skill's final effective rank are preserved.
+  - `evaluateClassLevelSwaps` validates class level swaps while guaranteeing Iconic Lv 1, `pinnedLevels`, milestone cap, all feat constraints, and every skill's final effective rank are preserved. Any feat pinned to a class bonus slot (`pool !== 'any'`) automatically remaps `pinLevel` and `pinSlotIndex` to follow its class milestone to the new level (leaving pins at unchanged levels untouched); if `maxLevel` falls below the new level, `maxLevel` is cleared and disclosed in the swap reason.
 - **Persistence & Sharing:** Saved to localStorage (`tr-planner-config-v1`) and shareable via `?plan=<base64>` query parameter.

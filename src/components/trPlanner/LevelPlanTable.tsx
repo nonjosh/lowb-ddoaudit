@@ -15,6 +15,8 @@ import {
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline'
 import ContentCopyIcon from '@mui/icons-material/ContentCopy'
 import DragIndicatorIcon from '@mui/icons-material/DragIndicator'
+import ExpandLessIcon from '@mui/icons-material/ExpandLess'
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import LockIcon from '@mui/icons-material/Lock'
 import LockOpenIcon from '@mui/icons-material/LockOpen'
 import ShareIcon from '@mui/icons-material/Share'
@@ -38,9 +40,14 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import {
+  ABILITY_IDS,
+  ABILITY_LABELS,
   CLASS_MAP,
+  LEVEL_UP_MILESTONES,
   RACE_MAP,
   SKILL_MAP,
+  getAbilityModifier,
+  getAbilityScoreAtLevel,
 } from '@/domains/trPlanner/ddoData'
 import { getAllFeatsMap } from '@/domains/trPlanner/featData'
 import {
@@ -57,6 +64,8 @@ import type {
   ClassId,
   DdoFeatDef,
   FeatSlot,
+  LevelUpMilestone,
+  RequiredFeatEntry,
   SkillId,
   TrPlanResult,
   TrPlannerConfig,
@@ -84,7 +93,12 @@ interface LevelPlanTableProps {
   config: TrPlannerConfig
   result: TrPlanResult
   onTogglePin: (level: number, classId: ClassId) => void
-  onSwapClassLevels?: (fromLevel: number, toLevel: number, swappedSeq: ClassId[]) => void
+  onSwapClassLevels?: (
+    fromLevel: number,
+    toLevel: number,
+    swappedSeq: ClassId[],
+    adjustedRequiredFeats?: RequiredFeatEntry[],
+  ) => void
   onSelectMilestoneLevel?: (maxCharLevel: number) => void
   onMoveFeatToSlot?: (
     featId: string,
@@ -99,12 +113,34 @@ interface LevelPlanTableProps {
   showFeatsColumn?: boolean
 }
 
+const VISUALLY_HIDDEN_SX = {
+  position: 'absolute',
+  width: '1px',
+  height: '1px',
+  padding: 0,
+  margin: '-1px',
+  overflow: 'hidden',
+  clip: 'rect(0, 0, 0, 0)',
+  whiteSpace: 'nowrap',
+  border: 0,
+} as const
+
 function formatHalfRanks(half: number): string {
   return half % 2 === 0 ? String(half / 2) : `${(half / 2).toFixed(1)}`
 }
 
-function buildMarkdownExport(config: TrPlannerConfig, result: TrPlanResult): string {
-  const skills = config.skillPriorities.map((p) => p.skillId)
+function getSortedSkillIds(skillPriorities: TrPlannerConfig['skillPriorities']): SkillId[] {
+  return skillPriorities
+    .map((p) => p.skillId)
+    .sort((a, b) => SKILL_MAP[a].name.localeCompare(SKILL_MAP[b].name, 'en'))
+}
+
+function buildMarkdownExport(
+  config: TrPlannerConfig,
+  result: TrPlanResult,
+  showAbilities = false,
+): string {
+  const skills = getSortedSkillIds(config.skillPriorities)
   const race = RACE_MAP[config.raceId].name
   const splitStr = config.classSplit
     .filter((e) => e.levels > 0)
@@ -127,11 +163,12 @@ function buildMarkdownExport(config: TrPlannerConfig, result: TrPlanResult): str
   lines.push('')
 
   const hasFeats = result.rows.some((r) => r.feats.length > 0)
+  const abilityHeaders = showAbilities ? ABILITY_IDS.map((ab) => ABILITY_LABELS[ab]) : ['INT']
   const headers = [
     'Lv',
     'Class',
     'BAB',
-    'INT',
+    ...abilityHeaders,
     'Pts',
     ...skills.map((s) => SKILL_MAP[s].shortName),
     ...(result.totalSparePoints > 0 ? ['Spare'] : []),
@@ -142,6 +179,13 @@ function buildMarkdownExport(config: TrPlannerConfig, result: TrPlanResult): str
 
   for (const row of result.rows) {
     const cls = `${CLASS_MAP[row.classId].shortName} ${row.classLevel}`
+    const abilityCells = showAbilities
+      ? ABILITY_IDS.map((ab) => {
+          const score = getAbilityScoreAtLevel(config, ab, row.level)
+          const mod = getAbilityModifier(score)
+          return `${score} (${mod >= 0 ? '+' : ''}${mod})`
+        })
+      : [`${row.effectiveInt} (${row.intMod >= 0 ? '+' : ''}${row.intMod})`]
     const skillCells = skills.map((s) => {
       const sp = row.skillSpends[s]
       if (!sp) return '0'
@@ -154,7 +198,7 @@ function buildMarkdownExport(config: TrPlannerConfig, result: TrPlanResult): str
       String(row.level),
       cls,
       `+${row.bab}`,
-      `${row.effectiveInt} (${row.intMod >= 0 ? '+' : ''}${row.intMod})`,
+      ...abilityCells,
       String(row.skillPointsGranted),
       ...skillCells,
       ...(result.totalSparePoints > 0 ? [String(row.sparePoints)] : []),
@@ -534,6 +578,7 @@ export default function LevelPlanTable({
 }: LevelPlanTableProps) {
   const [copiedMd, setCopiedMd] = useState(false)
   const [copiedUrl, setCopiedUrl] = useState(false)
+  const [showAbilities, setShowAbilities] = useState(false)
   const mdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const urlTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [draggingFeat, setDraggingFeat] = useState<{
@@ -561,7 +606,10 @@ export default function LevelPlanTable({
     useSensor(KeyboardSensor),
   )
 
-  const skillIds: SkillId[] = config.skillPriorities.map((p) => p.skillId)
+  const skillIds: SkillId[] = useMemo(
+    () => getSortedSkillIds(config.skillPriorities),
+    [config.skillPriorities],
+  )
   const forcedL1 = RACE_MAP[config.raceId].forcedLevel1ClassId
   const showSpare = result.totalSparePoints > 0
   const displayFeats =
@@ -680,14 +728,19 @@ export default function LevelPlanTable({
     if (activeClass && overData?.kind === 'class_slot' && overData.level) {
       const ev = activeClass.swapMap.get(overData.level)
       if (ev?.allowed && ev.mode === 'swap' && ev.swappedSeq) {
-        onSwapClassLevels?.(activeClass.level, overData.level, ev.swappedSeq)
+        onSwapClassLevels?.(
+          activeClass.level,
+          overData.level,
+          ev.swappedSeq,
+          ev.adjustedRequiredFeats,
+        )
       }
     }
   }
 
   const handleCopyMd = async () => {
     try {
-      await navigator.clipboard.writeText(buildMarkdownExport(config, result))
+      await navigator.clipboard.writeText(buildMarkdownExport(config, result, showAbilities))
       setCopiedMd(true)
       if (mdTimerRef.current) clearTimeout(mdTimerRef.current)
       mdTimerRef.current = setTimeout(() => setCopiedMd(false), 1800)
@@ -938,7 +991,7 @@ export default function LevelPlanTable({
               1–20 Leveling Timeline
             </Typography>
             <Typography variant="caption" color="text.secondary">
-              Drag classes or feats to customize order (only valid skill- &amp; feat-preserving swaps allowed) · Lock icon pins a class · Green = class skill / available · Amber = cross-class.
+              Drag classes or feats to customize order (only valid skill- &amp; feat-preserving swaps allowed) · Lock icon pins a class · Green = class skill / available · Amber = cross-class · Green corner dot = capped at level.
             </Typography>
           </Box>
           <Stack direction="row" useFlexGap flexWrap="wrap" alignItems="center" gap={1}>
@@ -960,6 +1013,18 @@ export default function LevelPlanTable({
                 />
               </>
             )}
+            <Button
+              size="small"
+              variant="outlined"
+              startIcon={showAbilities ? <ExpandLessIcon /> : <ExpandMoreIcon />}
+              aria-expanded={showAbilities}
+              aria-pressed={showAbilities}
+              aria-controls="tr-leveling-timeline-table"
+              onClick={() => setShowAbilities((v) => !v)}
+              sx={{ textTransform: 'none' }}
+            >
+              {showAbilities ? 'Hide Abilities (6)' : 'Show Abilities (6)'}
+            </Button>
             {hasUserClassPins && onClearClassPins && (
               <Button
                 size="small"
@@ -988,7 +1053,7 @@ export default function LevelPlanTable({
         </Stack>
 
         <TableContainer sx={{ overflowX: 'auto' }}>
-          <Table size="small" sx={{ minWidth: 780 }}>
+          <Table id="tr-leveling-timeline-table" size="small" sx={{ minWidth: 780 }}>
             <TableHead sx={{ bgcolor: 'rgba(255, 255, 255, 0.03)' }}>
               <TableRow>
                 <TableCell sx={{ fontWeight: 700, width: 48, whiteSpace: 'nowrap' }}>Lv</TableCell>
@@ -996,9 +1061,17 @@ export default function LevelPlanTable({
                 <TableCell align="center" sx={{ fontWeight: 700, width: 56, whiteSpace: 'nowrap' }}>
                   BAB
                 </TableCell>
-                <TableCell align="center" sx={{ fontWeight: 700, width: 88, whiteSpace: 'nowrap' }}>
-                  INT
-                </TableCell>
+                {showAbilities ? (
+                  ABILITY_IDS.map((ab) => (
+                    <TableCell key={ab} align="center" sx={{ fontWeight: 700, width: 78, whiteSpace: 'nowrap' }}>
+                      {ABILITY_LABELS[ab]}
+                    </TableCell>
+                  ))
+                ) : (
+                  <TableCell align="center" sx={{ fontWeight: 700, width: 88, whiteSpace: 'nowrap' }}>
+                    INT
+                  </TableCell>
+                )}
                 <TableCell align="center" sx={{ fontWeight: 700, width: 52, whiteSpace: 'nowrap' }}>
                   Pts
                 </TableCell>
@@ -1061,9 +1134,50 @@ export default function LevelPlanTable({
                     <TableCell align="center" sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
                       +{row.bab}
                     </TableCell>
-                    <TableCell align="center" sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
-                      {row.effectiveInt} ({row.intMod >= 0 ? `+${row.intMod}` : row.intMod})
-                    </TableCell>
+                    {showAbilities ? (
+                      ABILITY_IDS.map((ab) => {
+                        const score = getAbilityScoreAtLevel(config, ab, row.level)
+                        const isLevelUpPick =
+                          (LEVEL_UP_MILESTONES as readonly number[]).includes(row.level) &&
+                          config.levelUpAbilities[row.level as LevelUpMilestone] === ab
+                        const mod = getAbilityModifier(score)
+                        return (
+                          <TableCell
+                            key={ab}
+                            align="center"
+                            sx={{
+                              whiteSpace: 'nowrap',
+                              fontVariantNumeric: 'tabular-nums',
+                              fontWeight: isLevelUpPick ? 700 : 400,
+                              color: isLevelUpPick ? 'primary.light' : 'text.primary',
+                              bgcolor: isLevelUpPick ? 'rgba(144, 202, 249, 0.08)' : undefined,
+                            }}
+                          >
+                            {score} ({mod >= 0 ? `+${mod}` : mod})
+                            {isLevelUpPick && (
+                              <>
+                                <Box
+                                  component="span"
+                                  aria-hidden="true"
+                                  sx={{ ml: 0.4, fontSize: '0.65rem' }}
+                                  title="Level-up +1 stat increase"
+                                >
+                                  ▲
+                                </Box>
+                                <Box component="span" sx={VISUALLY_HIDDEN_SX}>
+                                  {' '}
+                                  (+1 level-up)
+                                </Box>
+                              </>
+                            )}
+                          </TableCell>
+                        )
+                      })
+                    ) : (
+                      <TableCell align="center" sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+                        {row.effectiveInt} ({row.intMod >= 0 ? `+${row.intMod}` : row.intMod})
+                      </TableCell>
+                    )}
                     <TableCell align="center" sx={{ fontWeight: 600, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
                       {row.skillPointsGranted}
                     </TableCell>
@@ -1081,6 +1195,8 @@ export default function LevelPlanTable({
                       const maxEffAtLv = Math.floor(sp.capHalf / 2)
                       const effAtLv = Math.floor(sp.cumulativeHalf / 2)
                       const isAtLv20Max = isLv20 && maxEffAtLv > 0 && effAtLv >= maxEffAtLv
+                      const isAtLevelCap = !isLv20 && sp.capHalf > 0 && sp.cumulativeHalf >= sp.capHalf
+                      const belowCapHalf = Math.max(0, sp.capHalf - sp.cumulativeHalf)
                       const bg = isAtLv20Max
                         ? 'rgba(76, 175, 80, 0.22)'
                         : !hasSpend
@@ -1094,17 +1210,41 @@ export default function LevelPlanTable({
                           key={sid}
                           align="center"
                           sx={{
+                            position: 'relative',
                             bgcolor: bg,
                             px: 0.75,
                             whiteSpace: 'nowrap',
                             fontVariantNumeric: 'tabular-nums',
                             ...(isAtLv20Max
                               ? { boxShadow: 'inset 0 0 0 1px rgba(102, 187, 106, 0.55)' }
-                              : {}),
+                              : isAtLevelCap
+                                ? { boxShadow: 'inset 0 0 0 1px rgba(102, 187, 106, 0.36)' }
+                                : {}),
                           }}
                         >
+                          {isAtLevelCap && (
+                            <Box
+                              component="span"
+                              aria-hidden="true"
+                              sx={{
+                                position: 'absolute',
+                                top: 3,
+                                right: 3,
+                                width: 7,
+                                height: 7,
+                                borderRadius: '50%',
+                                bgcolor: 'success.main',
+                              }}
+                            />
+                          )}
                           <Tooltip
-                            title={`${SKILL_MAP[sid].name} — Cap at Lv ${row.level}: ${formatHalfRanks(sp.capHalf)} (${sp.isClassSkillNow ? 'Class skill: 1 pt/rank' : 'Cross-class: 2 pts/rank'})${isAtLv20Max ? ` · At Lv 20 MAX (${maxEffAtLv})` : ''}`}
+                            title={`${SKILL_MAP[sid].name} — Cap at Lv ${row.level}: ${formatHalfRanks(sp.capHalf)} (${sp.isClassSkillNow ? 'Class skill: 1 pt/rank' : 'Cross-class: 2 pts/rank'})${
+                              isAtLv20Max
+                                ? ` · At Lv 20 MAX (${maxEffAtLv})`
+                                : isAtLevelCap
+                                  ? ` · Capped at Lv ${row.level}`
+                                  : ` · ${formatHalfRanks(belowCapHalf)} below cap`
+                            }`}
                           >
                             <Box sx={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
                               <Typography
@@ -1145,6 +1285,12 @@ export default function LevelPlanTable({
                               )}
                             </Box>
                           </Tooltip>
+                          {isAtLevelCap && (
+                            <Box component="span" sx={VISUALLY_HIDDEN_SX}>
+                              {' '}
+                              (capped at level)
+                            </Box>
+                          )}
                         </TableCell>
                       )
                     })}

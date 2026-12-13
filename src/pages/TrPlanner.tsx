@@ -27,7 +27,12 @@ import {
 import { RACE_MAP } from '@/domains/trPlanner/ddoData'
 import { getAllFeatsMap } from '@/domains/trPlanner/featData'
 import { TR_PLANNER_PRESETS } from '@/domains/trPlanner/presets'
-import type { AbilityId, ClassId, TrPlannerConfig } from '@/domains/trPlanner/types'
+import type {
+  AbilityId,
+  ClassId,
+  RequiredFeatEntry,
+  TrPlannerConfig,
+} from '@/domains/trPlanner/types'
 import { useCraftingStorage } from '@/hooks/useCraftingStorage'
 import { useTrPlanSolver } from '@/hooks/useTrPlanSolver'
 
@@ -94,12 +99,21 @@ export default function TrPlanner() {
     setConfig({ ...config, pinnedLevels: nextPins })
   }
 
-  const handleSwapClassLevels = (fromLevel: number, toLevel: number, swappedSeq: ClassId[]) => {
+  const handleSwapClassLevels = (
+    fromLevel: number,
+    toLevel: number,
+    swappedSeq: ClassId[],
+    adjustedRequiredFeats?: RequiredFeatEntry[],
+  ) => {
     triggerImmediate(swappedSeq)
     const nextPins = { ...config.pinnedLevels }
     nextPins[fromLevel] = swappedSeq[fromLevel - 1]
     nextPins[toLevel] = swappedSeq[toLevel - 1]
-    setConfig({ ...config, pinnedLevels: nextPins })
+    setConfig({
+      ...config,
+      pinnedLevels: nextPins,
+      requiredFeats: adjustedRequiredFeats ?? config.requiredFeats,
+    })
   }
 
   const handleSelectMilestoneLevel = (maxCharacterLevel: number) => {

@@ -12,12 +12,14 @@ import {
   isTrapCapableClass,
   validateConfig,
 } from './ddoData'
+import { getFeatSlotsForSequence } from './featSolver'
 import type {
   ClassId,
   FeatAssignmentResult,
   LevelAllocationRow,
   LevelSkillSpend,
   MilestoneTradeoffRow,
+  RequiredFeatEntry,
   SkillAllocationResult,
   SkillFloor,
   SkillId,
@@ -1216,12 +1218,80 @@ export interface ClassSwapEvaluation {
   mode: 'self' | 'same_class' | 'swap' | 'invalid'
   reason: string
   swappedSeq?: ClassId[]
+  adjustedRequiredFeats?: RequiredFeatEntry[]
+}
+
+/**
+ * When a user swaps two class levels, any feat pinned to a class bonus slot (e.g. Wiz Bonus,
+ * Arti Bonus, Ftr Bonus) should travel with that class milestone level rather than staying
+ * orphaned on the old character level.
+ */
+function remapBonusSlotFeatPinsForSwap(
+  currentResult: TrPlanResult,
+  candidateSeq: ClassId[],
+  config: TrPlannerConfig,
+): RequiredFeatEntry[] {
+  if (!config.requiredFeats.some((f) => f.pinLevel !== undefined)) {
+    return config.requiredFeats
+  }
+
+  const assignments = currentResult.featAssignment?.assignments ?? []
+  const { slots: candidateSlots } = getFeatSlotsForSequence(candidateSeq, config)
+
+  // Map "(classId):(classLevel)" -> new character level (1..20) in candidateSeq
+  const newLevelByClassMilestone = new Map<string, number>()
+  const counts: Partial<Record<ClassId, number>> = {}
+  for (let i = 0; i < candidateSeq.length; i++) {
+    const clsId = candidateSeq[i]
+    const nextLv = (counts[clsId] ?? 0) + 1
+    counts[clsId] = nextLv
+    newLevelByClassMilestone.set(`${clsId}:${nextLv}`, i + 1)
+  }
+
+  return config.requiredFeats.map((entry, idx) => {
+    if (entry.pinLevel === undefined) return entry
+
+    const curAssigned =
+      assignments.find((a) => a.reqIndex === idx && a.featId === entry.featId) ??
+      assignments.find(
+        (a) =>
+          !a.isAutoGranted &&
+          a.featId === entry.featId &&
+          a.level === entry.pinLevel &&
+          (entry.pinSlotIndex === undefined || a.slotIndex === entry.pinSlotIndex),
+      )
+
+    if (!curAssigned || curAssigned.pool === 'any') {
+      return entry
+    }
+
+    const curRow = currentResult.rows[curAssigned.level - 1]
+    if (!curRow) return entry
+
+    const newLv = newLevelByClassMilestone.get(`${curRow.classId}:${curRow.classLevel}`)
+    if (newLv === undefined || newLv === entry.pinLevel) return entry
+
+    const matchingSlot = candidateSlots.find(
+      (s) => s.level === newLv && s.pool === curAssigned.pool,
+    )
+    if (!matchingSlot) return entry
+
+    // When a class milestone actually moves to a different level, update pinLevel and
+    // pinSlotIndex to follow that class bonus slot (clearing maxLevel if it would conflict).
+    return {
+      ...entry,
+      pinLevel: newLv,
+      pinSlotIndex: matchingSlot.slotIndex,
+      maxLevel: entry.maxLevel !== undefined && entry.maxLevel < newLv ? undefined : entry.maxLevel,
+    }
+  })
 }
 
 /**
  * Evaluates swapping `fromLevel` with every `toLevel` (1..20) in `currentResult.sequence`.
- * A swap is allowed (green) only if it preserves Iconic Lv 1, milestone cap, all feat
- * selections/limitations, and every skill's final effective rank (as well as total effective ranks).
+ * A swap is allowed (green) only if it preserves Iconic Lv 1, non-pinned `toLevel`, milestone cap,
+ * all feat selections/limitations (remapping class-bonus-slot feat pins to follow their class milestone),
+ * and every skill's final effective rank (as well as total effective ranks).
  */
 export function evaluateClassLevelSwaps(
   fromLevel: number,
@@ -1285,9 +1355,15 @@ export function evaluateClassLevelSwaps(
       }
     }
 
+    const remappedFeats = hasFeats
+      ? remapBonusSlotFeatPinsForSwap(currentResult, candidateSeq, config)
+      : config.requiredFeats
+    const evalConfig: TrPlannerConfig =
+      remappedFeats === config.requiredFeats ? config : { ...config, requiredFeats: remappedFeats }
+
     let featRes: FeatAssignmentResult | undefined
     if (hasFeats && featEvaluator) {
-      featRes = featEvaluator(candidateSeq, config)
+      featRes = featEvaluator(candidateSeq, evalConfig)
       if (!featRes.feasible) {
         map.set(toLevel, {
           allowed: false,
@@ -1300,7 +1376,7 @@ export function evaluateClassLevelSwaps(
 
     const alloc = allocateSkillsForSequence(
       candidateSeq,
-      config,
+      evalConfig,
       featRes?.requiredSkillFloors ?? [],
       featRes,
     )
@@ -1336,11 +1412,15 @@ export function evaluateClassLevelSwaps(
       continue
     }
 
+    const clearedMaxLevel = (remappedFeats ?? []).some(
+      (f, i) => f.maxLevel === undefined && config.requiredFeats[i]?.maxLevel !== undefined,
+    )
     map.set(toLevel, {
       allowed: true,
       mode: 'swap',
       swappedSeq: candidateSeq,
-      reason: `Swap Lv ${fromLevel} (${CLASS_MAP[fromCls].shortName}) ↔ Lv ${toLevel} (${CLASS_MAP[toCls].shortName}) — keeps all skills & feats`,
+      adjustedRequiredFeats: remappedFeats,
+      reason: `Swap Lv ${fromLevel} (${CLASS_MAP[fromCls].shortName}) ↔ Lv ${toLevel} (${CLASS_MAP[toCls].shortName}) — keeps all skills & feats${clearedMaxLevel ? ' (pinned feat max level cleared)' : ''}`,
     })
   }
 
