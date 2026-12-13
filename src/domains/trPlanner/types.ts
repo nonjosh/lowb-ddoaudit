@@ -77,6 +77,8 @@ export type RaceId =
   | 'tabaxi_trailblazer'
   | 'eladrin_chaosmancer'
 
+export type FeatTier = 'heroic' | 'epic' | 'epic_destiny' | 'legendary'
+
 export type FeatPoolId =
   | 'fighter'
   | 'wizard'
@@ -84,6 +86,9 @@ export type FeatPoolId =
   | 'alchemist'
   | 'monk'
   | 'arcane_trickster'
+  | 'epic_general'
+  | 'epic_destiny'
+  | 'legendary'
 
 export type AlignmentGroup =
   | 'any'
@@ -93,8 +98,11 @@ export type AlignmentGroup =
   | 'neutral'
 
 export type LevelUpMilestone = 4 | 8 | 12 | 16 | 20
+export type EpicLevelUpMilestone = 24 | 28 | 32 | 36
+export type AnyLevelUpMilestone = LevelUpMilestone | EpicLevelUpMilestone
 
-export type LevelUpAbilityPlan = Record<LevelUpMilestone, AbilityId>
+export type LevelUpAbilityPlan = Record<LevelUpMilestone, AbilityId> &
+  Partial<Record<EpicLevelUpMilestone, AbilityId>>
 
 export interface DdoSkillDef {
   id: SkillId
@@ -167,17 +175,21 @@ export interface DdoFeatDef {
   id: string
   name: string
   category: FeatCategory
+  tier?: FeatTier
   effect?: string
   minBab?: number
   minAbilities?: Partial<Record<AbilityId, number>>
   minSkills?: Partial<Record<SkillId, number>>
   prereqFeats?: string[]
+  prereqAnyFeats?: string[]
+  prereqOrRaces?: RaceId[]
   minClassLevels?: Array<{ classId: ClassId; level: number }>
   minCharacterLevel?: number
   allowedRaces?: RaceId[]
   excludedRaces?: RaceId[]
   otherPrereqs?: string[]
   antiPrereqs?: string[]
+  antiPrereqFeatIds?: string[]
   bonusPools?: FeatPoolId[]
   mutuallyExclusiveGroup?: 'combat_style' | 'dragonmark' | 'warforged_body'
   repeatable?: boolean
@@ -216,6 +228,7 @@ export interface TrPlannerConfig {
   skillPriorities: SkillPriorityItem[]
   pinnedLevels: Partial<Record<number, ClassId>>
   currentProgress?: CurrentBuildProgress
+  includeEpicLevels?: boolean
   requiredFeats: RequiredFeatEntry[]
   customFeats: DdoFeatDef[]
 }
@@ -301,10 +314,19 @@ export interface SkillAllocationResult {
   floorsMet?: boolean
 }
 
+export interface EpicLevelFeatRow {
+  level: number
+  bab: number
+  abilityIncrease?: AbilityId
+  feats: AssignedFeat[]
+  availableFeatSlots: FeatSlot[]
+}
+
 export interface TrPlanResult {
   feasible: boolean
   sequence: ClassId[]
   rows: LevelAllocationRow[]
+  epicRows?: EpicLevelFeatRow[]
   summaries: SkillSummaryRow[]
   totalPointsGranted: number
   totalEffectiveRanks: number

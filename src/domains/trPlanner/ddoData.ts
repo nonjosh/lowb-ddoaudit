@@ -5,6 +5,7 @@ import type {
   DdoClassDef,
   DdoRaceDef,
   DdoSkillDef,
+  EpicLevelUpMilestone,
   LevelUpAbilityPlan,
   LevelUpMilestone,
   RaceId,
@@ -25,8 +26,15 @@ export const ABILITY_LABELS: Record<AbilityId, string> = {
 }
 
 export const LEVEL_UP_MILESTONES: LevelUpMilestone[] = [4, 8, 12, 16, 20]
+export const EPIC_LEVEL_UP_MILESTONES: EpicLevelUpMilestone[] = [24, 28, 32, 36]
 
 export const STANDARD_FEAT_LEVELS = [1, 3, 6, 9, 12, 15, 18] as const
+export const EPIC_FEAT_LEVELS = [21, 24, 27, 30, 33, 36] as const
+export const EPIC_DESTINY_FEAT_LEVELS = [22, 25, 28, 31, 34] as const
+export const LEGENDARY_FEAT_LEVELS = [30] as const
+export const EPIC_TIMELINE_LEVELS = [
+  21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36,
+] as const
 
 export const TUMBLE_RANK_OPTIONS: readonly TumbleTargetRank[] = [1, 10, 20]
 
@@ -49,7 +57,17 @@ export const DEFAULT_ABILITY_TOMES: Record<AbilityId, number> = {
 }
 
 export function makeUniformLevelUps(ability: AbilityId): LevelUpAbilityPlan {
-  return { 4: ability, 8: ability, 12: ability, 16: ability, 20: ability }
+  return {
+    4: ability,
+    8: ability,
+    12: ability,
+    16: ability,
+    20: ability,
+    24: ability,
+    28: ability,
+    32: ability,
+    36: ability,
+  }
 }
 
 export const DEFAULT_TR_PLANNER_CONFIG: TrPlannerConfig = {
@@ -72,6 +90,7 @@ export const DEFAULT_TR_PLANNER_CONFIG: TrPlannerConfig = {
     { skillId: 'open_lock', targetRank: 'max' },
   ],
   pinnedLevels: {},
+  includeEpicLevels: true,
   requiredFeats: [],
   customFeats: [],
 }
@@ -563,21 +582,30 @@ export const RACE_MAP: Record<RaceId, DdoRaceDef> = Object.fromEntries(
 ) as Record<RaceId, DdoRaceDef>
 
 /**
- * Returns the active ability tome bonus at `prevCharLevel` (the level BEFORE finishing the current level-up).
- * At character creation (level 1), tomes do NOT apply (returns 0).
- * At level L >= 2, the tome bonus unlocked at level L - 1 applies to skill points and feat prerequisites.
+ * Returns the active inherent ability tome bonus at `charLevel` (in-game U37.1 schedule):
+ * +1/+2 at Lv 1+, +3 at Lv 3+, +4 at Lv 7+, +5 at Lv 11+, +6 at Lv 15+, +7 at Lv 19+, +8 at Lv 22+.
+ * Used for displayed character-sheet ability scores and feat prerequisites.
+ */
+export function getActiveTomeBonusAtLevel(tome: number, charLevel: number): number {
+  if (charLevel < 1 || tome <= 0) return 0
+  let unlocked = 2
+  if (charLevel >= 22) unlocked = 8
+  else if (charLevel >= 19) unlocked = 7
+  else if (charLevel >= 15) unlocked = 6
+  else if (charLevel >= 11) unlocked = 5
+  else if (charLevel >= 7) unlocked = 4
+  else if (charLevel >= 3) unlocked = 3
+  return Math.min(tome, unlocked)
+}
+
+/**
+ * Returns the active inherent ability tome bonus during the level-up screen for skill points (L - 1 rule).
+ * At level 1 (character creation), tomes do not apply to skill points.
+ * At level L >= 2, the tome bonus unlocked at level L - 1 applies to skill points.
  */
 export function getActiveTomeBonusForLevelUp(tome: number, charLevel: number): number {
   if (charLevel <= 1 || tome <= 0) return 0
-  const prevLevel = charLevel - 1
-  let unlocked = 2
-  if (prevLevel >= 22) unlocked = 8
-  else if (prevLevel >= 19) unlocked = 7
-  else if (prevLevel >= 15) unlocked = 6
-  else if (prevLevel >= 11) unlocked = 5
-  else if (prevLevel >= 7) unlocked = 4
-  else if (prevLevel >= 3) unlocked = 3
-  return Math.min(tome, unlocked)
+  return getActiveTomeBonusAtLevel(tome, charLevel - 1)
 }
 
 /**
@@ -590,9 +618,17 @@ export function getActiveSkillTomeBonus(skillTome: number, charLevel: number): n
 }
 
 /**
- * Returns effective ability score during the level-up screen at `charLevel` (1..20).
- * Includes base starting score, level-up ability increases at 4/8/12/16/20 (applied BEFORE skills/feats),
- * and the tome tier active from `charLevel - 1`.
+ * Epic BAB bonus granted at odd Epic levels (21, 23, 25, 27, 29 -> +1 each, max +5; +0 at Legendary 31-36).
+ */
+export function getEpicBabBonus(charLevel: number): number {
+  if (charLevel <= 20) return 0
+  return Math.min(5, Math.floor((charLevel - 19) / 2))
+}
+
+/**
+ * Returns effective in-game ability score at `charLevel` (1..36) for display and feat prerequisites.
+ * Includes base starting score, level-up ability increases at 4/8/12/16/20 (and 24/28/32/36),
+ * and the in-game tome tier active at `charLevel` (+2 at Lv 1, +3 at Lv 3, ..., +8 at Lv 22).
  */
 export function getAbilityScoreAtLevel(
   config: TrPlannerConfig,
@@ -600,10 +636,30 @@ export function getAbilityScoreAtLevel(
   charLevel: number,
 ): number {
   const base = config.startingAbilities[ability] ?? 10
-  const tome = getActiveTomeBonusForLevelUp(config.abilityTomes[ability] ?? 0, charLevel)
+  const tome = getActiveTomeBonusAtLevel(config.abilityTomes[ability] ?? 0, charLevel)
   let levelUps = 0
   for (const milestone of LEVEL_UP_MILESTONES) {
     if (charLevel >= milestone && config.levelUpAbilities[milestone] === ability) {
+      levelUps += 1
+    }
+  }
+  if (charLevel > 20) {
+    for (const milestone of EPIC_LEVEL_UP_MILESTONES) {
+      const picked = config.levelUpAbilities[milestone] ?? config.levelUpAbilities[20]
+      if (charLevel >= milestone && picked === ability) {
+        levelUps += 1
+      }
+    }
+  }
+  return base + tome + levelUps
+}
+
+function getIntScoreForSkillPointsAtLevel(config: TrPlannerConfig, charLevel: number): number {
+  const base = config.startingAbilities.int ?? 10
+  const tome = getActiveTomeBonusForLevelUp(config.abilityTomes.int ?? 0, charLevel)
+  let levelUps = 0
+  for (const milestone of LEVEL_UP_MILESTONES) {
+    if (charLevel >= milestone && config.levelUpAbilities[milestone] === 'int') {
       levelUps += 1
     }
   }
@@ -624,7 +680,7 @@ export function getSkillPointsAtLevel(
 ): number {
   const cls = CLASS_MAP[classId]
   const race = RACE_MAP[config.raceId]
-  const intScore = getAbilityScoreAtLevel(config, 'int', charLevel)
+  const intScore = getIntScoreForSkillPointsAtLevel(config, charLevel)
   const intMod = getAbilityModifier(intScore)
   const raceBonus = race.extraSkillPointPerLevel ? 1 : 0
   const perLevel = Math.max(1, cls.baseSkillPoints + intMod) + raceBonus

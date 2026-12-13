@@ -22,9 +22,9 @@ Key source files:
 ## Tome & Level-Up Stat Timing for Skill Points
 
 - **Ability Tome Schedule (+0 to +8):**
-  - Unlocks at ML: `+1/+2` at L1, `+3` at L3, `+4` at L7, `+5` at L11, `+6` at L15, `+7` at L19, `+8` at L22 (Epic only).
-  - Because skill points are computed from your INT *before* finishing the new level and are **not retroactive**, a tome unlocked at ML `N` applies to skill points starting at level `N + 1`:
-    - `+2` at L2, `+3` at L4, `+4` at L8, `+5` at L12, `+6` at L16, `+7` at L20.
+  - In-game unlock ML (`getActiveTomeBonusAtLevel`, used for displayed character-sheet stats & feat prerequisites): `+1/+2` at L1, `+3` at L3, `+4` at L7, `+5` at L11, `+6` at L15, `+7` at L19, `+8` at L22.
+  - Because skill points are computed from your INT *before* finishing the new level and are **not retroactive**, `getActiveTomeBonusForLevelUp` applies `L - 1` timing strictly to skill points:
+    - `+0` at L1, `+2` at L2, `+3` at L4, `+4` at L8, `+5` at L12, `+6` at L16, `+7` at L20.
 - **Level-Up Ability Increases (L4, L8, L12, L16, L20):** Applied **before** skill point calculation on that same level.
 
 ## Class vs Cross-Class Costs & Half-Rank Caps

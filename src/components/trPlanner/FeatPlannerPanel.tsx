@@ -38,21 +38,26 @@ import {
   Select,
   Stack,
   TextField,
+  Tooltip,
   Typography,
 } from '@mui/material'
-import { useMemo, useState } from 'react'
+import { memo, startTransition, useCallback, useDeferredValue, useMemo, useState } from 'react'
 
 import DdoWikiLink from '@/components/shared/DdoWikiLink'
 import {
   ABILITY_IDS,
   ABILITY_LABELS,
   CLASS_MAP,
+  EPIC_DESTINY_FEAT_LEVELS,
+  EPIC_FEAT_LEVELS,
+  LEGENDARY_FEAT_LEVELS,
   RACE_MAP,
   STANDARD_FEAT_LEVELS,
 } from '@/domains/trPlanner/ddoData'
 import {
-  DDO_HEROIC_FEATS,
+  DDO_ALL_FEATS,
   getAllFeatsMap,
+  getDependentFeatIndicesOnRemove,
   getFeatPrereqLines,
   getMissingPrerequisites,
   getPrerequisiteChain,
@@ -63,12 +68,19 @@ import type {
   DdoFeatDef,
   FeatAssignmentResult,
   FeatPoolId,
+  FeatTier,
   RequiredFeatEntry,
   TrPlannerConfig,
 } from '@/domains/trPlanner/types'
 
 import FeatTooltip from './FeatTooltip'
-import { BONUS_FEAT_BG, BONUS_FEAT_BORDER, BONUS_FEAT_TEXT, FeatIcon } from './TrPlannerIcons'
+import {
+  BONUS_FEAT_BG,
+  BONUS_FEAT_BORDER,
+  FEAT_TIER_BADGE_STYLES,
+  FeatIcon,
+  getFeatPoolStyle,
+} from './TrPlannerIcons'
 
 interface FeatPlannerPanelProps {
   config: TrPlannerConfig
@@ -86,6 +98,14 @@ const POOL_OPTIONS: Array<{ id: FeatPoolId; label: string }> = [
   { id: 'arcane_trickster', label: 'Arcane Trickster' },
 ]
 
+const TIER_FILTER_OPTIONS: Array<{ value: 'all' | FeatTier; label: string }> = [
+  { value: 'all', label: 'All' },
+  { value: 'heroic', label: 'Heroic' },
+  { value: 'epic', label: 'Epic' },
+  { value: 'epic_destiny', label: 'Destiny' },
+  { value: 'legendary', label: 'Legendary' },
+]
+
 function formatFeatPrereqs(def: DdoFeatDef, featMap: Map<string, DdoFeatDef>): string {
   return getFeatPrereqLines(def, featMap).join(' · ')
 }
@@ -96,7 +116,13 @@ interface SortableFeatRowProps {
   index: number
   def: DdoFeatDef
   featMap: Map<string, DdoFeatDef>
+  prereqText: string
   assigned?: AssignedFeat
+  isDeleteSourceWarning?: boolean
+  isDependentWarning?: boolean
+  deleteWarningTooltip?: string
+  brokenByFeatName?: string
+  onDeleteHoverChange?: (hovering: boolean) => void
   onUnpinFeat?: (index: number) => void
   onRemove: (index: number) => void
 }
@@ -107,7 +133,13 @@ function SortableFeatRow({
   index,
   def,
   featMap,
+  prereqText,
   assigned,
+  isDeleteSourceWarning = false,
+  isDependentWarning = false,
+  deleteWarningTooltip,
+  brokenByFeatName,
+  onDeleteHoverChange,
   onUnpinFeat,
   onRemove,
 }: SortableFeatRowProps) {
@@ -119,7 +151,6 @@ function SortableFeatRow({
     transition,
     opacity: isDragging ? 0.6 : 1,
   }
-  const prereqText = formatFeatPrereqs(def, featMap)
 
   const assignmentNote = assigned
     ? assigned.isAlreadyTaken
@@ -141,9 +172,20 @@ function SortableFeatRow({
         px: 1,
         py: 0.75,
         border: '1px solid',
-        borderColor: entry.pinLevel ? 'primary.main' : 'divider',
+        borderColor:
+          isDependentWarning || isDeleteSourceWarning
+            ? 'error.main'
+            : entry.pinLevel
+              ? 'primary.main'
+              : 'divider',
         borderRadius: 1,
-        bgcolor: 'background.paper',
+        bgcolor: isDependentWarning
+          ? 'rgba(244, 67, 54, 0.14)'
+          : isDeleteSourceWarning
+            ? 'rgba(244, 67, 54, 0.08)'
+            : 'background.paper',
+        boxShadow: isDependentWarning ? '0 0 0 1px rgba(244, 67, 54, 0.55)' : 'none',
+        transition: 'border-color 120ms ease, background-color 120ms ease, box-shadow 120ms ease',
       }}
     >
       <Stack direction="row" alignItems="center" gap={0.75} sx={{ flex: '1 1 260px', minWidth: 0 }}>
@@ -156,15 +198,6 @@ function SortableFeatRow({
         >
           <DragIndicatorIcon fontSize="small" />
         </IconButton>
-
-        <Typography
-          variant="caption"
-          fontWeight={700}
-          color="text.secondary"
-          sx={{ minWidth: 22, fontVariantNumeric: 'tabular-nums' }}
-        >
-          #{index + 1}
-        </Typography>
 
         <Box sx={{ minWidth: 0, flexGrow: 1 }}>
           <Stack direction="row" useFlexGap flexWrap="wrap" alignItems="center" gap={0.75}>
@@ -182,6 +215,29 @@ function SortableFeatRow({
                 </Typography>
               </Stack>
             </FeatTooltip>
+            {def.tier && def.tier !== 'heroic' && (
+              <Chip
+                size="small"
+                variant="outlined"
+                label={FEAT_TIER_BADGE_STYLES[def.tier].label}
+                sx={{
+                  height: 19,
+                  fontSize: '0.64rem',
+                  fontWeight: 700,
+                  bgcolor: FEAT_TIER_BADGE_STYLES[def.tier].bgcolor,
+                  color: FEAT_TIER_BADGE_STYLES[def.tier].color,
+                  borderColor: FEAT_TIER_BADGE_STYLES[def.tier].borderColor,
+                }}
+              />
+            )}
+            {isDependentWarning && brokenByFeatName && (
+              <Chip
+                size="small"
+                color="error"
+                label={`Requires ${brokenByFeatName}`}
+                sx={{ height: 22, fontSize: '0.68rem', fontWeight: 700 }}
+              />
+            )}
             {def.wikiSlug && <DdoWikiLink wikiUrl={`https://ddowiki.com/page/${def.wikiSlug}`} />}
             {assigned ? (
               <Chip
@@ -220,11 +276,15 @@ function SortableFeatRow({
                   fontSize: '0.72rem',
                   fontWeight: 700,
                   ...(!assigned.isAutoGranted && !assigned.isAlreadyTaken && assigned.pool !== 'any'
-                    ? {
-                        bgcolor: BONUS_FEAT_BG,
-                        color: BONUS_FEAT_TEXT,
-                        '& .MuiChip-deleteIcon': { color: 'rgba(20, 14, 36, 0.7)' },
-                      }
+                    ? (() => {
+                        const ps = getFeatPoolStyle(assigned.pool)
+                        return {
+                          bgcolor: ps.bg,
+                          color: ps.text,
+                          border: ps.isHighTier ? `1.5px solid ${ps.border}` : undefined,
+                          '& .MuiChip-deleteIcon': { color: 'rgba(20, 14, 36, 0.7)' },
+                        }
+                      })()
                     : {}),
                 }}
               />
@@ -277,17 +337,271 @@ function SortableFeatRow({
         </Box>
       </Stack>
 
-      <IconButton
-        size="small"
-        aria-label={`Remove ${def.name}`}
-        onClick={() => onRemove(index)}
-        sx={{ ml: 'auto', flexShrink: 0, p: 0.35 }}
-      >
-        <DeleteOutlineIcon fontSize="small" />
-      </IconButton>
+      <Tooltip title={deleteWarningTooltip ?? `Remove ${def.name}`} arrow>
+        <IconButton
+          size="small"
+          color={isDeleteSourceWarning ? 'error' : undefined}
+          aria-label={`Remove ${def.name}`}
+          onClick={() => onRemove(index)}
+          onMouseEnter={() => onDeleteHoverChange?.(true)}
+          onMouseLeave={() => onDeleteHoverChange?.(false)}
+          onFocus={() => onDeleteHoverChange?.(true)}
+          onBlur={() => onDeleteHoverChange?.(false)}
+          sx={{ ml: 'auto', flexShrink: 0, p: 0.35 }}
+        >
+          <DeleteOutlineIcon fontSize="small" />
+        </IconButton>
+      </Tooltip>
     </Box>
   )
 }
+
+const MAX_VISIBLE_OPTIONS = 50
+
+interface PrecomputedFeatMeta {
+  prereqText: string
+  searchHaystack: string
+  chain: string[]
+}
+
+interface FeatSearchBarProps {
+  allFeats: DdoFeatDef[]
+  featMap: Map<string, DdoFeatDef>
+  featMetaMap: Map<string, PrecomputedFeatMeta>
+  selectedSet: Set<string>
+  autoGrantedIds: Set<string>
+  missingPrereqSet: Set<string>
+  missingPrereqCount: number
+  onAddFeat: (feat: DdoFeatDef | null) => void
+  onAddMissingPrereqs: () => void
+}
+
+const FeatSearchBar = memo(function FeatSearchBar({
+  allFeats,
+  featMap,
+  featMetaMap,
+  selectedSet,
+  autoGrantedIds,
+  missingPrereqSet,
+  missingPrereqCount,
+  onAddFeat,
+  onAddMissingPrereqs,
+}: FeatSearchBarProps) {
+  const [selectedToAdd, setSelectedToAdd] = useState<DdoFeatDef | null>(null)
+  const [searchInput, setSearchInput] = useState('')
+  const deferredSearch = useDeferredValue(searchInput)
+  const [tierFilter, setTierFilter] = useState<'all' | FeatTier>('all')
+  const [highlightedOption, setHighlightedOption] = useState<DdoFeatDef | null>(null)
+
+  const hoveredMissingPrereqSet = useMemo(() => {
+    if (!highlightedOption) return new Set<string>()
+    const chain = featMetaMap.get(highlightedOption.id)?.chain ?? []
+    return new Set(chain.filter((id) => !selectedSet.has(id) && !autoGrantedIds.has(id)))
+  }, [autoGrantedIds, featMetaMap, highlightedOption, selectedSet])
+
+  const { visibleOptions, totalMatched } = useMemo(() => {
+    const tokens = deferredSearch
+      .trim()
+      .toLowerCase()
+      .split(/\s+/)
+      .filter(Boolean)
+    const matched: DdoFeatDef[] = []
+    for (const feat of allFeats) {
+      if (tierFilter !== 'all' && (feat.tier ?? 'heroic') !== tierFilter) continue
+      if (tokens.length > 0) {
+        const hay = featMetaMap.get(feat.id)?.searchHaystack ?? feat.name.toLowerCase()
+        if (!tokens.every((tok) => hay.includes(tok))) continue
+      }
+      matched.push(feat)
+    }
+    return {
+      visibleOptions:
+        matched.length > MAX_VISIBLE_OPTIONS ? matched.slice(0, MAX_VISIBLE_OPTIONS) : matched,
+      totalMatched: matched.length,
+    }
+  }, [allFeats, deferredSearch, featMetaMap, tierFilter])
+
+  const handleSelect = (feat: DdoFeatDef | null) => {
+    setSelectedToAdd(null)
+    setSearchInput('')
+    setHighlightedOption(null)
+    onAddFeat(feat)
+  }
+
+  return (
+    <>
+      {/* Tier Filter Chips */}
+      <Stack direction="row" useFlexGap flexWrap="wrap" alignItems="center" gap={0.6} sx={{ mb: 1 }}>
+        {TIER_FILTER_OPTIONS.map((opt) => {
+          const active = tierFilter === opt.value
+          return (
+            <Chip
+              key={opt.value}
+              size="small"
+              label={opt.label}
+              aria-pressed={active}
+              color={active ? 'primary' : 'default'}
+              variant={active ? 'filled' : 'outlined'}
+              onClick={() => setTierFilter(opt.value)}
+              sx={{ height: 22, fontSize: '0.7rem', cursor: 'pointer' }}
+            />
+          )
+        })}
+        {totalMatched > visibleOptions.length && (
+          <Typography variant="caption" color="text.secondary" sx={{ ml: 'auto', fontSize: '0.7rem' }}>
+            Showing {visibleOptions.length} of {totalMatched} — type to narrow
+          </Typography>
+        )}
+      </Stack>
+
+      {/* Add Feat Autocomplete */}
+      <Stack direction="row" useFlexGap flexWrap="wrap" alignItems="center" gap={1.5} sx={{ mb: 1.5 }}>
+        <Autocomplete
+          size="small"
+          sx={{ minWidth: { xs: '100%', sm: 320 }, flexGrow: 1 }}
+          options={visibleOptions}
+          filterOptions={(x) => x}
+          groupBy={(option) => option.category}
+          getOptionLabel={(option) => {
+            const prereq = featMetaMap.get(option.id)?.prereqText
+            return prereq ? `${option.name} (${prereq})` : option.name
+          }}
+          value={selectedToAdd}
+          inputValue={searchInput}
+          onInputChange={(_, newValue, reason) => {
+            if (reason === 'reset') {
+              setSearchInput('')
+            } else {
+              setSearchInput(newValue)
+            }
+          }}
+          onHighlightChange={(_, option) => {
+            startTransition(() => setHighlightedOption(option))
+          }}
+          onChange={(_, val) => handleSelect(val)}
+          clearOnBlur
+          renderOption={(props, option) => {
+            const { key, ...rest } = props
+            const meta = featMetaMap.get(option.id)
+            const prereq = meta?.prereqText ?? ''
+            const isMissingPrereq = missingPrereqSet.has(option.id)
+            const isAutoIncluded = hoveredMissingPrereqSet.has(option.id)
+            const isAlreadySelected = !option.repeatable && selectedSet.has(option.id)
+            const unselectedChainCount = (meta?.chain ?? []).filter(
+              (id) => !selectedSet.has(id) && !autoGrantedIds.has(id),
+            ).length
+            return (
+              <Box
+                component="li"
+                key={key}
+                {...rest}
+                sx={{
+                  ...(isMissingPrereq
+                    ? {
+                        bgcolor: 'rgba(255, 167, 38, 0.16) !important',
+                        borderLeft: '3px solid #ffa726',
+                      }
+                    : isAutoIncluded
+                      ? {
+                          bgcolor: 'rgba(144, 202, 249, 0.16) !important',
+                          borderLeft: '3px solid #90caf9',
+                        }
+                      : {}),
+                }}
+              >
+                <FeatTooltip feat={option} featMap={featMap} placement="right">
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, width: '100%', minWidth: 0 }}>
+                    <FeatIcon featId={option.id} category={option.category} size={24} />
+                    <Box sx={{ minWidth: 0, flexGrow: 1 }}>
+                      <Typography variant="body2" fontWeight={600} component="span">
+                        {option.name}
+                      </Typography>
+                      {option.tier && option.tier !== 'heroic' && (
+                        <Chip
+                          size="small"
+                          variant="outlined"
+                          label={FEAT_TIER_BADGE_STYLES[option.tier].label}
+                          sx={{
+                            ml: 0.6,
+                            height: 17,
+                            fontSize: '0.6rem',
+                            fontWeight: 700,
+                            bgcolor: FEAT_TIER_BADGE_STYLES[option.tier].bgcolor,
+                            color: FEAT_TIER_BADGE_STYLES[option.tier].color,
+                            borderColor: FEAT_TIER_BADGE_STYLES[option.tier].borderColor,
+                          }}
+                        />
+                      )}
+                      {prereq && (
+                        <Typography variant="caption" color="text.secondary" component="span" sx={{ ml: 0.75 }}>
+                          ({prereq})
+                        </Typography>
+                      )}
+                    </Box>
+                    {isMissingPrereq && (
+                      <Chip
+                        size="small"
+                        color="warning"
+                        label="Required Prereq"
+                        sx={{ height: 20, fontSize: '0.66rem', fontWeight: 700, flexShrink: 0 }}
+                      />
+                    )}
+                    {!isMissingPrereq && isAutoIncluded && (
+                      <Chip
+                        size="small"
+                        color="info"
+                        variant="outlined"
+                        label="Auto-included"
+                        sx={{ height: 20, fontSize: '0.66rem', fontWeight: 700, flexShrink: 0 }}
+                      />
+                    )}
+                    {!isAlreadySelected && unselectedChainCount > 0 && (
+                      <Chip
+                        size="small"
+                        variant="outlined"
+                        color="primary"
+                        label={`+${unselectedChainCount} prereq${unselectedChainCount === 1 ? '' : 's'}`}
+                        sx={{ height: 20, fontSize: '0.66rem', flexShrink: 0 }}
+                      />
+                    )}
+                    {isAlreadySelected && (
+                      <Chip
+                        size="small"
+                        variant="outlined"
+                        label="Added"
+                        sx={{ height: 20, fontSize: '0.66rem', opacity: 0.65, flexShrink: 0 }}
+                      />
+                    )}
+                  </Box>
+                </FeatTooltip>
+              </Box>
+            )
+          }}
+          renderInput={(params) => (
+            <TextField
+              {...params}
+              label="Add Feat"
+              placeholder="Search e.g. Improved Critical, Overwhelming Critical, Doublestrike, Scion of Arborea..."
+            />
+          )}
+        />
+
+        {missingPrereqCount > 0 && (
+          <Button
+            size="small"
+            variant="contained"
+            color="warning"
+            startIcon={<AutoFixHighIcon />}
+            onClick={onAddMissingPrereqs}
+            sx={{ textTransform: 'none' }}
+          >
+            Add {missingPrereqCount} Missing Prereq{missingPrereqCount === 1 ? '' : 's'}
+          </Button>
+        )}
+      </Stack>
+    </>
+  )
+})
 
 export default function FeatPlannerPanel({
   config,
@@ -295,9 +609,7 @@ export default function FeatPlannerPanel({
   featAssignment,
   onUnpinFeat,
 }: FeatPlannerPanelProps) {
-  const [selectedToAdd, setSelectedToAdd] = useState<DdoFeatDef | null>(null)
-  const [searchInput, setSearchInput] = useState('')
-  const [highlightedOption, setHighlightedOption] = useState<DdoFeatDef | null>(null)
+  const [hoveredDeleteIndex, setHoveredDeleteIndex] = useState<number | null>(null)
   const [customOpen, setCustomOpen] = useState(false)
   const [customName, setCustomName] = useState('')
   const [customEffect, setCustomEffect] = useState('')
@@ -313,9 +625,25 @@ export default function FeatPlannerPanel({
 
   const featMap = useMemo(() => getAllFeatsMap(config.customFeats), [config.customFeats])
   const allFeats = useMemo(
-    () => [...DDO_HEROIC_FEATS, ...config.customFeats],
+    () =>
+      [...DDO_ALL_FEATS, ...config.customFeats].sort(
+        (a, b) => a.category.localeCompare(b.category, 'en') || a.name.localeCompare(b.name, 'en'),
+      ),
     [config.customFeats],
   )
+  const featMetaMap = useMemo(() => {
+    const map = new Map<string, PrecomputedFeatMeta>()
+    for (const f of allFeats) {
+      const prereqText = formatFeatPrereqs(f, featMap)
+      const tierLabel = f.tier && f.tier !== 'heroic' ? FEAT_TIER_BADGE_STYLES[f.tier].label : 'heroic'
+      map.set(f.id, {
+        prereqText,
+        searchHaystack: `${f.name} ${prereqText} ${f.category} ${tierLabel}`.toLowerCase(),
+        chain: getPrerequisiteChain(f.id, featMap),
+      })
+    }
+    return map
+  }, [allFeats, featMap])
 
   const slotSummary = useMemo(() => {
     const race = RACE_MAP[config.raceId]
@@ -342,11 +670,19 @@ export default function FeatPlannerPanel({
       }
     }
 
+    const epicCount = EPIC_FEAT_LEVELS.length
+    const destinyCount = EPIC_DESTINY_FEAT_LEVELS.length
+    const legendaryCount = LEGENDARY_FEAT_LEVELS.length
+
     return {
       generalCount,
       raceCount,
       classBonus,
-      totalSelectable: generalCount + raceCount + bonusTotal,
+      epicCount,
+      destinyCount,
+      legendaryCount,
+      totalSelectable:
+        generalCount + raceCount + bonusTotal + epicCount + destinyCount + legendaryCount,
       autoFeats,
     }
   }, [config.classSplit, config.raceId, featMap])
@@ -379,7 +715,7 @@ export default function FeatPlannerPanel({
     return map
   }, [config.requiredFeats, featAssignment])
 
-  const autoGrantedIds = useMemo(() => {
+  const classAutoGrantedIds = useMemo(() => {
     const set = new Set<string>()
     for (const entry of config.classSplit) {
       if (entry.levels <= 0) continue
@@ -389,13 +725,18 @@ export default function FeatPlannerPanel({
         if (ag.classLevel <= entry.levels) set.add(ag.featId)
       }
     }
+    return set
+  }, [config.classSplit])
+
+  const autoGrantedIds = useMemo(() => {
+    const set = new Set<string>(classAutoGrantedIds)
     if (config.currentProgress?.takenFeatIds) {
       for (const fid of config.currentProgress.takenFeatIds) {
         set.add(fid)
       }
     }
     return set
-  }, [config.classSplit, config.currentProgress])
+  }, [classAutoGrantedIds, config.currentProgress])
 
   const selectedFeatIds = useMemo(
     () => config.requiredFeats.map((f) => f.featId),
@@ -407,11 +748,6 @@ export default function FeatPlannerPanel({
     [autoGrantedIds, selectedFeatIds, featMap],
   )
   const missingPrereqSet = useMemo(() => new Set(missingPrereqs), [missingPrereqs])
-  const hoveredMissingPrereqSet = useMemo(() => {
-    if (!highlightedOption) return new Set<string>()
-    const chain = getPrerequisiteChain(highlightedOption.id, featMap)
-    return new Set(chain.filter((id) => !selectedSet.has(id) && !autoGrantedIds.has(id)))
-  }, [autoGrantedIds, featMap, highlightedOption, selectedSet])
 
   const combatStylesSelected = useMemo(() => {
     const styles: string[] = []
@@ -444,33 +780,33 @@ export default function FeatPlannerPanel({
     }
   }
 
-  const handleAddFeat = (feat: DdoFeatDef | null) => {
-    setSelectedToAdd(null)
-    setSearchInput('')
-    setHighlightedOption(null)
-    if (!feat) return
-    const existingCount = config.requiredFeats.filter((f) => f.featId === feat.id).length
-    if (!feat.repeatable && existingCount > 0) {
-      return
-    }
-    if (feat.repeatable && feat.maxRepeats && existingCount >= feat.maxRepeats) {
-      return
-    }
-    // Auto-add any missing transitive prerequisite feats in dependency order before this feat
-    const prereqChain = getPrerequisiteChain(feat.id, featMap)
-    const missingEntries: RequiredFeatEntry[] = []
-    for (const pid of prereqChain) {
-      if (!selectedSet.has(pid) && !autoGrantedIds.has(pid)) {
-        missingEntries.push({ featId: pid })
+  const handleAddFeat = useCallback(
+    (feat: DdoFeatDef | null) => {
+      if (!feat) return
+      const existingCount = config.requiredFeats.filter((f) => f.featId === feat.id).length
+      if (!feat.repeatable && existingCount > 0) {
+        return
       }
-    }
-    onChange({
-      ...config,
-      requiredFeats: [...config.requiredFeats, ...missingEntries, { featId: feat.id }],
-    })
-  }
+      if (feat.repeatable && feat.maxRepeats && existingCount >= feat.maxRepeats) {
+        return
+      }
+      // Auto-add any missing transitive prerequisite feats in dependency order before this feat
+      const prereqChain = featMetaMap.get(feat.id)?.chain ?? getPrerequisiteChain(feat.id, featMap)
+      const missingEntries: RequiredFeatEntry[] = []
+      for (const pid of prereqChain) {
+        if (!selectedSet.has(pid) && !autoGrantedIds.has(pid)) {
+          missingEntries.push({ featId: pid })
+        }
+      }
+      onChange({
+        ...config,
+        requiredFeats: [...config.requiredFeats, ...missingEntries, { featId: feat.id }],
+      })
+    },
+    [autoGrantedIds, config, featMap, featMetaMap, onChange, selectedSet],
+  )
 
-  const handleAddMissingPrereqs = () => {
+  const handleAddMissingPrereqs = useCallback(() => {
     const next: RequiredFeatEntry[] = [...config.requiredFeats]
     const existing = new Set(next.map((f) => f.featId))
     for (const id of missingPrereqs) {
@@ -480,19 +816,94 @@ export default function FeatPlannerPanel({
       }
     }
     onChange({ ...config, requiredFeats: next })
-  }
+  }, [config, missingPrereqs, onChange])
 
   const handleRemoveFeat = (index: number) => {
+    setHoveredDeleteIndex(null)
+    const dependentIndices = getDependentFeatIndicesOnRemove(
+      index,
+      config.requiredFeats,
+      classAutoGrantedIds,
+      config.raceId,
+      featMap,
+    )
+    const nextRequiredFeats = config.requiredFeats.filter(
+      (_, i) => i !== index && !dependentIndices.has(i),
+    )
+
+    // Keep Mid-TR takenFeatIds / takenFeatPins in sync when a taken feat is deleted from Required Feats.
+    let nextProgress = config.currentProgress
+    if (nextProgress?.takenFeatIds && nextProgress.takenFeatIds.length > 0) {
+      const remainingCounts = new Map<string, number>()
+      for (const f of nextRequiredFeats) {
+        remainingCounts.set(f.featId, (remainingCounts.get(f.featId) ?? 0) + 1)
+      }
+      const nextTakenIds: string[] = []
+      const nextTakenPins: Array<{ level: number; slotIndex: number } | null> = []
+      const oldPins = nextProgress.takenFeatPins
+      for (let i = 0; i < nextProgress.takenFeatIds.length; i++) {
+        const fid = nextProgress.takenFeatIds[i]
+        const rem = remainingCounts.get(fid) ?? 0
+        if (rem > 0) {
+          remainingCounts.set(fid, rem - 1)
+          nextTakenIds.push(fid)
+          if (oldPins) nextTakenPins.push(oldPins[i] ?? null)
+        }
+      }
+      if (nextTakenIds.length !== nextProgress.takenFeatIds.length) {
+        nextProgress = {
+          ...nextProgress,
+          takenFeatIds: nextTakenIds.length > 0 ? nextTakenIds : undefined,
+          takenFeatPins:
+            oldPins && nextTakenIds.length > 0 && nextTakenPins.some((p) => p !== null)
+              ? nextTakenPins
+              : undefined,
+        }
+      }
+    }
+
     onChange({
       ...config,
-      requiredFeats: config.requiredFeats.filter((_, i) => i !== index),
+      requiredFeats: nextRequiredFeats,
+      ...(nextProgress !== config.currentProgress ? { currentProgress: nextProgress } : {}),
     })
   }
+
+  const deleteCascade = useMemo(() => {
+    if (
+      hoveredDeleteIndex === null ||
+      hoveredDeleteIndex < 0 ||
+      hoveredDeleteIndex >= config.requiredFeats.length
+    ) {
+      return { dependentIndices: new Set<number>(), dependentNames: [] as string[], hoveredFeatName: undefined }
+    }
+    const hoveredEntry = config.requiredFeats[hoveredDeleteIndex]
+    const hoveredFeatName = featMap.get(hoveredEntry.featId)?.name ?? hoveredEntry.featId
+    const dependentIndices = getDependentFeatIndicesOnRemove(
+      hoveredDeleteIndex,
+      config.requiredFeats,
+      classAutoGrantedIds,
+      config.raceId,
+      featMap,
+    )
+    const dependentNames: string[] = []
+    for (const idx of dependentIndices) {
+      const fid = config.requiredFeats[idx]?.featId
+      if (fid) dependentNames.push(featMap.get(fid)?.name ?? fid)
+    }
+    return { dependentIndices, dependentNames, hoveredFeatName }
+  }, [classAutoGrantedIds, config.raceId, config.requiredFeats, featMap, hoveredDeleteIndex])
 
   const handleSaveCustomFeat = () => {
     const trimmed = customName.trim()
     if (!trimmed) return
-    const id = `custom_${trimmed.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_${Date.now()}`
+    const slug =
+      trimmed
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, 60) || 'feat'
+    const id = `custom_${slug}_${Date.now()}`
     const parsedBab = customMinBab.trim() ? Number.parseInt(customMinBab, 10) : NaN
     const minBab = Number.isFinite(parsedBab) && parsedBab > 0 ? Math.min(20, parsedBab) : undefined
     const parsedAb = Number.parseInt(customMinAbVal, 10)
@@ -556,7 +967,7 @@ export default function FeatPlannerPanel({
               3
             </Box>
             <Typography variant="subtitle1" fontWeight="bold">
-              Required Heroic Feats
+              Required Feats (Lv 1–36)
             </Typography>
           </Stack>
           <Typography variant="caption" color="text.secondary">
@@ -596,6 +1007,45 @@ export default function FeatPlannerPanel({
             sx={{ height: 26, borderColor: BONUS_FEAT_BORDER, color: BONUS_FEAT_BG }}
           />
         ))}
+        {slotSummary.epicCount > 0 && (
+          <Chip
+            size="small"
+            variant="outlined"
+            label={`Epic: ${slotSummary.epicCount}`}
+            sx={{
+              height: 26,
+              bgcolor: FEAT_TIER_BADGE_STYLES.epic.bgcolor,
+              borderColor: FEAT_TIER_BADGE_STYLES.epic.borderColor,
+              color: FEAT_TIER_BADGE_STYLES.epic.color,
+            }}
+          />
+        )}
+        {slotSummary.destinyCount > 0 && (
+          <Chip
+            size="small"
+            variant="outlined"
+            label={`Destiny: ${slotSummary.destinyCount}`}
+            sx={{
+              height: 26,
+              bgcolor: FEAT_TIER_BADGE_STYLES.epic_destiny.bgcolor,
+              borderColor: FEAT_TIER_BADGE_STYLES.epic_destiny.borderColor,
+              color: FEAT_TIER_BADGE_STYLES.epic_destiny.color,
+            }}
+          />
+        )}
+        {slotSummary.legendaryCount > 0 && (
+          <Chip
+            size="small"
+            variant="outlined"
+            label={`Legendary: ${slotSummary.legendaryCount}`}
+            sx={{
+              height: 26,
+              bgcolor: FEAT_TIER_BADGE_STYLES.legendary.bgcolor,
+              borderColor: FEAT_TIER_BADGE_STYLES.legendary.borderColor,
+              color: FEAT_TIER_BADGE_STYLES.legendary.color,
+            }}
+          />
+        )}
         {slotSummary.autoFeats.length > 0 && (
           <Chip
             size="small"
@@ -606,131 +1056,17 @@ export default function FeatPlannerPanel({
         )}
       </Stack>
 
-      {/* Add Feat Autocomplete */}
-      <Stack direction="row" useFlexGap flexWrap="wrap" alignItems="center" gap={1.5} sx={{ mb: 1.5 }}>
-        <Autocomplete
-          size="small"
-          sx={{ minWidth: { xs: '100%', sm: 320 }, flexGrow: 1 }}
-          options={allFeats}
-          groupBy={(option) => option.category}
-          getOptionLabel={(option) => {
-            const prereq = formatFeatPrereqs(option, featMap)
-            return prereq ? `${option.name} (${prereq})` : option.name
-          }}
-          value={selectedToAdd}
-          inputValue={searchInput}
-          onInputChange={(_, newValue, reason) => {
-            if (reason === 'reset') {
-              setSearchInput('')
-            } else {
-              setSearchInput(newValue)
-            }
-          }}
-          onHighlightChange={(_, option) => setHighlightedOption(option)}
-          onChange={(_, val) => handleAddFeat(val)}
-          clearOnBlur
-          renderOption={(props, option) => {
-            const { key, ...rest } = props
-            const prereq = formatFeatPrereqs(option, featMap)
-            const isMissingPrereq = missingPrereqSet.has(option.id)
-            const isAutoIncluded = hoveredMissingPrereqSet.has(option.id)
-            const isAlreadySelected = !option.repeatable && selectedSet.has(option.id)
-            const unselectedChainCount = getPrerequisiteChain(option.id, featMap).filter(
-              (id) => !selectedSet.has(id) && !autoGrantedIds.has(id),
-            ).length
-            return (
-              <Box
-                component="li"
-                key={key}
-                {...rest}
-                sx={{
-                  ...(isMissingPrereq
-                    ? {
-                        bgcolor: 'rgba(255, 167, 38, 0.16) !important',
-                        borderLeft: '3px solid #ffa726',
-                      }
-                    : isAutoIncluded
-                      ? {
-                          bgcolor: 'rgba(144, 202, 249, 0.16) !important',
-                          borderLeft: '3px solid #90caf9',
-                        }
-                      : {}),
-                }}
-              >
-                <FeatTooltip feat={option} featMap={featMap} placement="right">
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, width: '100%', minWidth: 0 }}>
-                    <FeatIcon featId={option.id} category={option.category} size={24} />
-                    <Box sx={{ minWidth: 0, flexGrow: 1 }}>
-                      <Typography variant="body2" fontWeight={600} component="span">
-                        {option.name}
-                      </Typography>
-                      {prereq && (
-                        <Typography variant="caption" color="text.secondary" component="span" sx={{ ml: 0.75 }}>
-                          ({prereq})
-                        </Typography>
-                      )}
-                    </Box>
-                    {isMissingPrereq && (
-                      <Chip
-                        size="small"
-                        color="warning"
-                        label="Required Prereq"
-                        sx={{ height: 20, fontSize: '0.66rem', fontWeight: 700, flexShrink: 0 }}
-                      />
-                    )}
-                    {!isMissingPrereq && isAutoIncluded && (
-                      <Chip
-                        size="small"
-                        color="info"
-                        variant="outlined"
-                        label="Auto-included"
-                        sx={{ height: 20, fontSize: '0.66rem', fontWeight: 700, flexShrink: 0 }}
-                      />
-                    )}
-                    {!isAlreadySelected && unselectedChainCount > 0 && (
-                      <Chip
-                        size="small"
-                        variant="outlined"
-                        color="primary"
-                        label={`+${unselectedChainCount} prereq${unselectedChainCount === 1 ? '' : 's'}`}
-                        sx={{ height: 20, fontSize: '0.66rem', flexShrink: 0 }}
-                      />
-                    )}
-                    {isAlreadySelected && (
-                      <Chip
-                        size="small"
-                        variant="outlined"
-                        label="Added"
-                        sx={{ height: 20, fontSize: '0.66rem', opacity: 0.65, flexShrink: 0 }}
-                      />
-                    )}
-                  </Box>
-                </FeatTooltip>
-              </Box>
-            )
-          }}
-          renderInput={(params) => (
-            <TextField
-              {...params}
-              label="Add Heroic Feat"
-              placeholder="Search e.g. Shield Deflection, Dragonmark, Improved Critical, GTHF, Past Life..."
-            />
-          )}
-        />
-
-        {missingPrereqs.length > 0 && (
-          <Button
-            size="small"
-            variant="contained"
-            color="warning"
-            startIcon={<AutoFixHighIcon />}
-            onClick={handleAddMissingPrereqs}
-            sx={{ textTransform: 'none' }}
-          >
-            Add {missingPrereqs.length} Missing Prereq{missingPrereqs.length === 1 ? '' : 's'}
-          </Button>
-        )}
-      </Stack>
+      <FeatSearchBar
+        allFeats={allFeats}
+        featMap={featMap}
+        featMetaMap={featMetaMap}
+        selectedSet={selectedSet}
+        autoGrantedIds={autoGrantedIds}
+        missingPrereqSet={missingPrereqSet}
+        missingPrereqCount={missingPrereqs.length}
+        onAddFeat={handleAddFeat}
+        onAddMissingPrereqs={handleAddMissingPrereqs}
+      />
 
       {/* Non-blocking advisory warning */}
       {combatStylesSelected.length > 1 && (
@@ -755,7 +1091,25 @@ export default function FeatPlannerPanel({
                     index={idx}
                     def={def}
                     featMap={featMap}
+                    prereqText={featMetaMap.get(def.id)?.prereqText ?? ''}
                     assigned={assignedByIndex.get(idx)}
+                    isDeleteSourceWarning={
+                      hoveredDeleteIndex === idx && deleteCascade.dependentIndices.size > 0
+                    }
+                    isDependentWarning={deleteCascade.dependentIndices.has(idx)}
+                    deleteWarningTooltip={
+                      hoveredDeleteIndex === idx && deleteCascade.dependentNames.length > 0
+                        ? `Remove ${def.name} and dependent feats: ${deleteCascade.dependentNames.join(', ')}`
+                        : `Remove ${def.name}`
+                    }
+                    brokenByFeatName={
+                      deleteCascade.dependentIndices.has(idx)
+                        ? deleteCascade.hoveredFeatName
+                        : undefined
+                    }
+                    onDeleteHoverChange={(hovering) =>
+                      setHoveredDeleteIndex(hovering ? idx : null)
+                    }
                     onUnpinFeat={onUnpinFeat}
                     onRemove={handleRemoveFeat}
                   />
@@ -777,13 +1131,13 @@ export default function FeatPlannerPanel({
             borderRadius: 1,
           }}
         >
-          Search above to add heroic feats (optional). Feats are auto-scheduled into eligible General and Class Bonus slots.
+          Search above to add heroic, epic, destiny, or legendary feats (optional). Feats are auto-scheduled into eligible slots.
         </Typography>
       )}
 
       {/* Custom Feat Dialog */}
       <Dialog open={customOpen} onClose={() => setCustomOpen(false)} maxWidth="xs" fullWidth>
-        <DialogTitle>Add Custom Heroic Feat</DialogTitle>
+        <DialogTitle>Add Custom Feat</DialogTitle>
         <DialogContent>
           <Stack spacing={1.5} sx={{ mt: 1 }}>
             <TextField
@@ -791,6 +1145,7 @@ export default function FeatPlannerPanel({
               label="Feat Name"
               value={customName}
               onChange={(e) => setCustomName(e.target.value)}
+              slotProps={{ htmlInput: { maxLength: 60 } }}
               fullWidth
             />
             <TextField

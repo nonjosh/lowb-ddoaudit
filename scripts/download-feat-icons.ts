@@ -1,9 +1,9 @@
 import { Buffer } from 'node:buffer'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { access, mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
 
-import { DDO_HEROIC_FEATS } from '../src/domains/trPlanner/featData'
+import { DDO_ALL_FEATS } from '../src/domains/trPlanner/featData'
 
 const OUT_DIR = path.resolve(process.cwd(), 'public/feat-icons')
 
@@ -78,6 +78,15 @@ function candidateUrlsForFeat(id: string, wikiSlug?: string): string[] {
   if (id === 'iswf' || id === 'gswf') {
     urls.push('https://images.ddowiki.com/Icon_Feat_Single_Weapon_Fighting.png')
   }
+  if (id.startsWith('esp_')) {
+    urls.push('https://images.ddowiki.com/Icon_Feat_Epic_Spell_Power.png')
+  }
+  if (id.startsWith('spell_specialty_')) {
+    urls.push('https://images.ddowiki.com/Icon_Feat_Spell_Focus.png')
+  }
+  if (wikiSlug) {
+    urls.push(`https://images.ddowiki.com/Icon_${wikiSlug}.png`)
+  }
   return Array.from(new Set(urls))
 }
 
@@ -94,21 +103,37 @@ async function fetchPng(url: string): Promise<Buffer | null> {
   }
 }
 
+async function fileExists(p: string): Promise<boolean> {
+  try {
+    await access(p)
+    return true
+  } catch {
+    return false
+  }
+}
+
 async function main() {
   await mkdir(OUT_DIR, { recursive: true })
+  const force = process.argv.includes('--force')
   let ok = 0
+  let skipped = 0
   const missing: string[] = []
 
   // Process in small batches of 8 to be polite
-  for (let i = 0; i < DDO_HEROIC_FEATS.length; i += 8) {
-    const batch = DDO_HEROIC_FEATS.slice(i, i + 8)
+  for (let i = 0; i < DDO_ALL_FEATS.length; i += 8) {
+    const batch = DDO_ALL_FEATS.slice(i, i + 8)
     await Promise.all(
       batch.map(async (feat) => {
+        const outPath = path.join(OUT_DIR, `${feat.id}.png`)
+        if (!force && (await fileExists(outPath))) {
+          skipped += 1
+          return
+        }
         const candidates = candidateUrlsForFeat(feat.id, feat.wikiSlug)
         for (const url of candidates) {
           const buf = await fetchPng(url)
           if (buf) {
-            await writeFile(path.join(OUT_DIR, `${feat.id}.png`), buf)
+            await writeFile(outPath, buf)
             ok += 1
             return
           }
@@ -118,7 +143,7 @@ async function main() {
     )
   }
 
-  console.log(`Downloaded ${ok}/${DDO_HEROIC_FEATS.length} feat icons.`)
+  console.log(`Downloaded ${ok} icons, skipped ${skipped} existing, ${missing.length} missing (${DDO_ALL_FEATS.length} total).`)
   if (missing.length > 0) {
     console.log('Missing (will use RPG category icon fallback):', missing.join(', '))
   }

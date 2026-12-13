@@ -11,6 +11,7 @@ import {
   DEFAULT_STARTING_ABILITIES,
   DEFAULT_TR_PLANNER_CONFIG,
   SKILL_MAP,
+  getAbilityScoreAtLevel,
   getBabFromClassCounts,
   getMaxHalfRanksAtLevel,
   getSkillPointsAtLevel,
@@ -19,15 +20,20 @@ import {
   makeUniformLevelUps,
   validateConfig,
 } from '../src/domains/trPlanner/ddoData'
+import { DDO_LEGENDARY_FEATS } from '../src/domains/trPlanner/epicFeatData'
 import {
+  DDO_ALL_FEATS,
   DDO_HEROIC_FEATS,
   getAllFeatsMap,
+  getDependentFeatIndicesOnRemove,
   getPrerequisiteChain,
 } from '../src/domains/trPlanner/featData'
 import {
   assignFeatsToSequence,
   diagnoseFeatInfeasibility,
+  evaluateAllFeatSlotDrops,
   evaluateFeatSlotDrop,
+  isEpicPlanningActive,
 } from '../src/domains/trPlanner/featSolver'
 import { evaluateClassLevelSwaps, optimizeTrPlan } from '../src/domains/trPlanner/skillSolver'
 import type { ClassId, SkillId, TrPlanResult, TrPlannerConfig } from '../src/domains/trPlanner/types'
@@ -272,6 +278,7 @@ function runPhase2Tests() {
   // 3. Infeasible feat diagnostics (20 Wizard cannot reach BAB 11 for GTHF)
   const badConfig: TrPlannerConfig = {
     ...CFG_DWARF_THF_FEATS,
+    includeEpicLevels: false,
     startingAbilities: { str: 10, dex: 10, con: 14, int: 18, wis: 8, cha: 8 },
     abilityTomes: { str: 0, dex: 0, con: 0, int: 8, wis: 0, cha: 0 },
     classSplit: [{ classId: 'wizard', levels: 20 }],
@@ -991,5 +998,271 @@ function runPhase2Tests() {
   console.log('ALL PHASE 2 TESTS PASSED!')
 }
 
+function runPhase3Tests() {
+  // 1. All DDO_ALL_FEATS have unique valid IDs and non-empty effect
+  const seenIds = new Set<string>()
+  for (const f of DDO_ALL_FEATS) {
+    assert.match(f.id, /^[a-z0-9_]+$/, `Feat id ${f.id} must be lowercase alphanumeric/underscore`)
+    assert.equal(seenIds.has(f.id), false, `Duplicate feat id: ${f.id}`)
+    seenIds.add(f.id)
+    assert.ok(f.effect && f.effect.trim().length > 0, `Feat ${f.id} must have a non-empty effect`)
+  }
+  for (const f of DDO_ALL_FEATS) {
+    for (const refId of [
+      ...(f.prereqFeats ?? []),
+      ...(f.prereqAnyFeats ?? []),
+      ...(f.antiPrereqFeatIds ?? []),
+    ]) {
+      assert.equal(seenIds.has(refId), true, `Feat ${f.id} references unknown feat id: ${refId}`)
+    }
+  }
+  for (const lf of DDO_LEGENDARY_FEATS) {
+    assert.equal(lf.tier, 'legendary', `Legendary feat ${lf.id} must have tier 'legendary'`)
+    assert.ok(
+      lf.name.startsWith('Scion of '),
+      `Only 'Scion of ...' feats belong in the Lv 30 Legendary slot (found ${lf.name})`,
+    )
+  }
+  const legSoaDef = DDO_ALL_FEATS.find((f) => f.id === 'legendary_strength_of_arms')
+  assert.equal(legSoaDef?.tier, 'epic', 'Legendary Strength of Arms must be an Epic slot feat')
+  assert.equal(legSoaDef?.minCharacterLevel, 30, 'Legendary Strength of Arms requires Lv 30+')
+  console.log(`PASS Phase 3 Catalog integrity (${DDO_ALL_FEATS.length} total feats)`)
+
+  // 2. Full Lv 1-36 build with Heroic + Epic + Destiny + Legendary feats
+  const epicBuildCfg: TrPlannerConfig = {
+    ...DEFAULT_TR_PLANNER_CONFIG,
+    includeEpicLevels: true,
+    pinnedLevels: {},
+    startingAbilities: { str: 18, dex: 10, con: 14, int: 12, wis: 10, cha: 10 },
+    abilityTomes: { ...DEFAULT_ABILITY_TOMES, str: 8, con: 8, int: 8 },
+    levelUpAbilities: makeUniformLevelUps('str'),
+    classSplit: [{ classId: 'fighter', levels: 20 }],
+    skillPriorities: [{ skillId: 'intimidate', targetRank: 'max' }],
+    requiredFeats: [
+      { featId: 'power_attack' },
+      { featId: 'cleave' },
+      { featId: 'great_cleave' },
+      { featId: 'ic_slashing' },
+      { featId: 'shield_mastery' },
+      { featId: 'ism' },
+      { featId: 'gsm' },
+      { featId: 'toughness' },
+      { featId: 'overwhelming_critical' },
+      { featId: 'strength_of_arms' },
+      { featId: 'legendary_strength_of_arms' },
+      { featId: 'perfect_shield_mastery' },
+      { featId: 'doublestrike' },
+      { featId: 'single_weapon_specialty' },
+      { featId: 'scion_of_arborea' },
+      { featId: 'titans_blood' },
+    ],
+  }
+  const rEpic = optimizeTrPlan(epicBuildCfg, assignFeatsToSequence)
+  assert.equal(
+    rEpic.feasible,
+    true,
+    `Full Lv 1-36 build must be feasible (diagnostics: ${rEpic.diagnostics.join('; ')})`,
+  )
+  assert.equal(rEpic.rows.length, 20, 'Heroic rows must stay strictly length 20')
+  assert.ok(rEpic.epicRows && rEpic.epicRows.length === 16, 'epicRows must include all 16 levels from 21 to 36')
+  const totalEpicSlots = rEpic.epicRows!.reduce((acc, r) => acc + r.availableFeatSlots.length, 0)
+  assert.equal(totalEpicSlots, 12, 'Lv 21-36 must have 12 total feat slots (6 Epic + 5 Destiny + 1 Leg)')
+  const legAssign = rEpic.featAssignment!.assignments.find((a) => a.featId === 'scion_of_arborea')!
+  assert.equal(legAssign.level, 30, 'Scion of Arborea must be placed in Lv 30 Legendary slot')
+  assert.equal(legAssign.pool, 'legendary')
+  const legSoaAssign = rEpic.featAssignment!.assignments.find(
+    (a) => a.featId === 'legendary_strength_of_arms',
+  )!
+  assert.equal(
+    legSoaAssign.pool,
+    'epic_general',
+    'Legendary Strength of Arms must be placed in an Epic Feat slot (not Legendary)',
+  )
+  assert.ok(legSoaAssign.level >= 30, 'Legendary Strength of Arms must be at Lv 30+')
+  console.log('PASS Phase 3 Full Lv 1-36 build (Epic, Destiny, Legendary scheduling)')
+
+  // 3. Anti-requisite check: Two Weapon Specialty + Two Weapon Fighting must be rejected
+  const antiReqCfg: TrPlannerConfig = {
+    ...epicBuildCfg,
+    startingAbilities: { ...epicBuildCfg.startingAbilities, dex: 17 },
+    requiredFeats: [
+      { featId: 'twf' },
+      { featId: 'two_weapon_specialty' },
+    ],
+  }
+  const rAnti = optimizeTrPlan(antiReqCfg, assignFeatsToSequence)
+  assert.equal(rAnti.feasible, false, 'Two Weapon Specialty + TWF must be rejected by anti-requisite')
+  console.log('PASS Phase 3 Anti-requisite enforcement (Two Weapon Specialty vs TWF)')
+
+  // 4. Lv 1-36 DnD rules: Heroic -> Lv 21 Epic allowed; Destiny/Legendary -> Lv 24 Epic blocked
+  const featMap = getAllFeatsMap()
+  const toughnessAssign = rEpic.featAssignment!.assignments.find((a) => a.featId === 'toughness')!
+  const toughnessSlot =
+    rEpic.rows[toughnessAssign.level - 1]?.availableFeatSlots.find(
+      (s) => s.slotIndex === toughnessAssign.slotIndex,
+    ) ??
+    rEpic.epicRows!
+      .flatMap((r) => r.availableFeatSlots)
+      .find((s) => s.level === toughnessAssign.level && s.slotIndex === toughnessAssign.slotIndex)!
+  const toughnessDrops = evaluateAllFeatSlotDrops(
+    toughnessAssign,
+    toughnessSlot,
+    rEpic.rows,
+    epicBuildCfg,
+    featMap,
+    rEpic.epicRows!,
+  )
+  assert.equal(toughnessDrops.get('27:0')?.allowed, true, 'Heroic Toughness must be allowed in empty Lv 27 Epic slot')
+
+  const dsAssign = rEpic.featAssignment!.assignments.find((a) => a.featId === 'doublestrike')!
+  const dsSlot = rEpic.epicRows!
+    .flatMap((r) => r.availableFeatSlots)
+    .find((s) => s.level === dsAssign.level && s.slotIndex === dsAssign.slotIndex)!
+  const dsDrops = evaluateAllFeatSlotDrops(dsAssign, dsSlot, rEpic.rows, epicBuildCfg, featMap, rEpic.epicRows!)
+  assert.equal(dsDrops.get('24:0')?.allowed, false, 'Epic Destiny feat must be blocked from Lv 24 Epic slot')
+
+  const legSlot = rEpic.epicRows!
+    .flatMap((r) => r.availableFeatSlots)
+    .find((s) => s.level === legAssign.level && s.slotIndex === legAssign.slotIndex)!
+  const legDrops = evaluateAllFeatSlotDrops(legAssign, legSlot, rEpic.rows, epicBuildCfg, featMap, rEpic.epicRows!)
+  assert.equal(legDrops.get('24:0')?.allowed, false, 'Legendary feat must be blocked from Lv 24 Epic slot')
+  console.log('PASS Phase 3 Lv 1-36 DnD slot eligibility')
+
+  // 5. In-game ability tome schedule (+2 at Lv 1, +3 at Lv 3, +7 at Lv 19/20, +8 at Lv 22) & Lv 24/28/32/36 increases
+  const str1 = getAbilityScoreAtLevel(epicBuildCfg, 'str', 1)
+  const str3 = getAbilityScoreAtLevel(epicBuildCfg, 'str', 3)
+  const str20 = getAbilityScoreAtLevel(epicBuildCfg, 'str', 20)
+  const str22 = getAbilityScoreAtLevel(epicBuildCfg, 'str', 22)
+  const str36 = getAbilityScoreAtLevel(epicBuildCfg, 'str', 36)
+  assert.equal(str1, 18 + 2, 'Lv 1 STR: 18 base + 2 tome = 20')
+  assert.equal(str3, 18 + 3, 'Lv 3 STR: 18 base + 3 tome = 21')
+  assert.equal(str20, 18 + 7 + 5, 'Lv 20 STR: 18 base + 7 tome + 5 level-ups = 30')
+  assert.equal(str22, 18 + 8 + 5, 'Lv 22 STR: +8 tome active at Lv 22 = 31')
+  assert.equal(str36, 18 + 8 + 9, 'Lv 36 STR: 18 base + 8 tome + 9 level-ups (4..36) = 35')
+  // Lv 1 feat prerequisite uses +2 tome (11 base STR + 2 tome = 13 -> qualifies for Power Attack at Lv 1),
+  // while Lv 1 skill points still ignore INT tomes (L - 1 rule).
+  const lv1TomeCfg: TrPlannerConfig = {
+    ...epicBuildCfg,
+    startingAbilities: { str: 11, dex: 10, con: 10, int: 12, wis: 10, cha: 10 },
+    abilityTomes: { ...DEFAULT_ABILITY_TOMES, str: 2, int: 8 },
+    requiredFeats: [{ featId: 'power_attack', pinLevel: 1 }],
+  }
+  const rLv1Tome = optimizeTrPlan(lv1TomeCfg, assignFeatsToSequence)
+  assert.equal(rLv1Tome.feasible, true, '11 base STR + +2 STR tome must qualify for Power Attack at Lv 1')
+  assert.equal(
+    getSkillPointsAtLevel(lv1TomeCfg, 'fighter', 1),
+    (2 + 1) * 4,
+    'Lv 1 skill points must still ignore INT tome (12 base INT -> +1 mod -> 12 pts for Fighter)',
+  )
+  console.log('PASS Phase 3 In-game tome schedule (+2@Lv1, +8@Lv22) & L-1 skill-point split')
+
+  // 6. Codec round-trip & stale includeEpicLevels:false migration
+  const pinnedEpicCfg: TrPlannerConfig = {
+    ...epicBuildCfg,
+    requiredFeats: [{ featId: 'scion_of_arborea', pinLevel: 30, pinSlotIndex: 1 }],
+  }
+  const decodedEpic = decodeTrPlanConfig(encodeTrPlanConfig(pinnedEpicCfg))
+  assert.ok(decodedEpic && isEpicPlanningActive(decodedEpic), 'Decoded config must have Lv 21-36 active')
+  assert.equal(decodedEpic?.levelUpAbilities[36], 'str', 'Lv 36 levelUpAbility must round-trip')
+  assert.equal(decodedEpic?.requiredFeats[0]?.pinLevel, 30, 'Lv 30 pinLevel must round-trip')
+  const staleDisabled = sanitizeTrPlannerConfig({ ...pinnedEpicCfg, includeEpicLevels: false })
+  assert.ok(
+    staleDisabled && isEpicPlanningActive(staleDisabled),
+    'Stale persisted includeEpicLevels:false must be stripped so users are not trapped in Heroic-only mode',
+  )
+  console.log('PASS Phase 3 Codec round-trip & stale toggle migration')
+
+  // 7. Mid-TR Lv 9 + 13 remaining Heroic/Epic/Destiny/Legendary feats (4 Lv 10-20 slots + 12 Lv 21-36 slots)
+  const midTrEpicCfg: TrPlannerConfig = {
+    ...DEFAULT_TR_PLANNER_CONFIG,
+    pinnedLevels: {},
+    startingAbilities: { str: 16, dex: 10, con: 14, int: 14, wis: 10, cha: 10 },
+    abilityTomes: { ...DEFAULT_ABILITY_TOMES, str: 8, int: 8 },
+    levelUpAbilities: makeUniformLevelUps('str'),
+    currentProgress: {
+      currentLevel: 9,
+      takenClassLevels: { artificer: 8, wizard: 1 },
+      currentSkillHalfRanks: {
+        disable_device: 24,
+        intimidate: 2,
+        jump: 12,
+        open_lock: 14,
+        search: 24,
+        tumble: 12,
+        umd: 24,
+      },
+      takenFeatIds: ['shield_mastery', 'ism', 'power_attack', 'cleave', 'ic_slashing'],
+    },
+    requiredFeats: [
+      { featId: 'shield_mastery' },
+      { featId: 'ism' },
+      { featId: 'power_attack' },
+      { featId: 'cleave' },
+      { featId: 'ic_slashing' },
+      // 4 remaining Heroic feats (for Lv 10-20)
+      { featId: 'gsm' },
+      { featId: 'great_cleave' },
+      { featId: 'toughness' },
+      { featId: 'quicken' },
+      // 5 Epic feats
+      { featId: 'overwhelming_critical' },
+      { featId: 'strength_of_arms' },
+      { featId: 'legendary_strength_of_arms' },
+      { featId: 'great_str' },
+      { featId: 'great_str' },
+      // 3 Epic Destiny feats
+      { featId: 'perfect_shield_mastery' },
+      { featId: 'doublestrike' },
+      { featId: 'titans_blood' },
+      // 1 Legendary feat
+      { featId: 'scion_of_arborea' },
+    ],
+  }
+  const rMidEpic = optimizeTrPlan(midTrEpicCfg, assignFeatsToSequence)
+  assert.equal(
+    rMidEpic.feasible,
+    true,
+    `Mid-TR Lv 9 + 13 remaining Heroic/Epic/Destiny/Legendary feats must be feasible (diagnostics: ${rMidEpic.diagnostics.join('; ')})`,
+  )
+  const midLeg = rMidEpic.featAssignment!.assignments.find((a) => a.featId === 'scion_of_arborea')!
+  assert.equal(midLeg.level, 30, 'Mid-TR Scion of Arborea must schedule at Lv 30')
+  const rMidEpicStaleFlag = optimizeTrPlan(
+    { ...midTrEpicCfg, includeEpicLevels: false },
+    assignFeatsToSequence,
+  )
+  assert.equal(
+    rMidEpicStaleFlag.feasible,
+    true,
+    'Epic/Destiny/Legendary feats must never be counted against Heroic-only slots even if includeEpicLevels:false is passed',
+  )
+  console.log('PASS Phase 3 Mid-TR Lv 9 + 13 remaining Lv 10-36 feats')
+
+  // 8. Delete-hover dependent feat cascade (transitive all-of, OR-prereq, duplicate copy)
+  const dodgeChain = [
+    { featId: 'dodge' },
+    { featId: 'mobility' },
+    { featId: 'spring_attack' },
+    { featId: 'toughness' },
+  ]
+  const dodgeDeps = getDependentFeatIndicesOnRemove(0, dodgeChain, new Set(), 'dwarf', featMap)
+  assert.deepEqual(Array.from(dodgeDeps).sort(), [1, 2], 'Removing Dodge must highlight Mobility and Spring Attack')
+  const ocChain = [{ featId: 'ic_slashing' }, { featId: 'overwhelming_critical' }]
+  const ocDeps = getDependentFeatIndicesOnRemove(0, ocChain, new Set(), 'dwarf', featMap)
+  assert.deepEqual(Array.from(ocDeps), [1], 'Removing last IC feat must highlight Overwhelming Critical')
+  const ocTwoIc = [{ featId: 'ic_slashing' }, { featId: 'ic_piercing' }, { featId: 'overwhelming_critical' }]
+  assert.equal(
+    getDependentFeatIndicesOnRemove(0, ocTwoIc, new Set(), 'dwarf', featMap).size,
+    0,
+    'Removing one IC feat when another IC feat remains must not highlight Overwhelming Critical',
+  )
+  const toughChain = [{ featId: 'toughness' }, { featId: 'epic_toughness' }]
+  const toughDeps = getDependentFeatIndicesOnRemove(0, toughChain, new Set(), 'dwarf', featMap)
+  assert.deepEqual(Array.from(toughDeps), [1], 'Removing Toughness must highlight Epic Toughness')
+  console.log('PASS Phase 3 Delete-hover dependent feat cascade')
+
+  console.log('ALL PHASE 3 TESTS PASSED!')
+}
+
 runPhase1Tests()
 runPhase2Tests()
+runPhase3Tests()

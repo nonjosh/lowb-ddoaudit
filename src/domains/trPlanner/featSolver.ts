@@ -1,6 +1,9 @@
 import {
   ABILITY_LABELS,
   CLASS_MAP,
+  EPIC_DESTINY_FEAT_LEVELS,
+  EPIC_FEAT_LEVELS,
+  LEGENDARY_FEAT_LEVELS,
   RACE_MAP,
   SKILL_MAP,
   STANDARD_FEAT_LEVELS,
@@ -8,6 +11,7 @@ import {
   getAbilityScoreAtLevel,
   getActiveSkillTomeBonus,
   getBabFromClassCounts,
+  getEpicBabBonus,
   getMaxHalfRanksAtLevel,
 } from './ddoData'
 import { getAllFeatsMap } from './featData'
@@ -16,7 +20,9 @@ import type {
   AssignedFeat,
   ClassId,
   DdoFeatDef,
+  EpicLevelFeatRow,
   FeatAssignmentResult,
+  FeatPoolId,
   FeatSlot,
   LevelAllocationRow,
   SkillFloor,
@@ -25,6 +31,25 @@ import type {
 } from './types'
 
 const STANDARD_SET = new Set<number>(STANDARD_FEAT_LEVELS)
+
+export function isEpicPlanningActive(config: TrPlannerConfig): boolean {
+  if (config.includeEpicLevels !== false) return true
+  const featMap = getAllFeatsMap(config.customFeats)
+  return config.requiredFeats.some(
+    (f) => (f.pinLevel ?? 0) > 20 || (featMap.get(f.featId)?.tier ?? 'heroic') !== 'heroic',
+  )
+}
+
+export function isFeatEligibleForPool(def: DdoFeatDef, pool: 'any' | FeatPoolId): boolean {
+  const tier = def.tier ?? 'heroic'
+  if (pool === 'any') return tier === 'heroic'
+  if (pool === 'epic_general') return tier === 'heroic' || tier === 'epic'
+  if (pool === 'epic_destiny') {
+    return tier === 'epic_destiny' || Boolean(def.bonusPools?.includes('epic_destiny'))
+  }
+  if (pool === 'legendary') return tier === 'legendary'
+  return tier === 'heroic' && Boolean(def.bonusPools?.includes(pool))
+}
 
 function infeasible(slots: FeatSlot[], failureReason: string): FeatAssignmentResult {
   return {
@@ -85,6 +110,24 @@ export function getFeatSlotsForSequence(
     }
   }
 
+  if (isEpicPlanningActive(config)) {
+    const epicSet = new Set<number>(EPIC_FEAT_LEVELS)
+    const destinySet = new Set<number>(EPIC_DESTINY_FEAT_LEVELS)
+    const legendarySet = new Set<number>(LEGENDARY_FEAT_LEVELS)
+    for (let lv = 21; lv <= 36; lv++) {
+      let slotIndex = 0
+      if (epicSet.has(lv)) {
+        slots.push({ level: lv, slotIndex: slotIndex++, pool: 'epic_general', sourceLabel: 'Epic' })
+      }
+      if (destinySet.has(lv)) {
+        slots.push({ level: lv, slotIndex: slotIndex++, pool: 'epic_destiny', sourceLabel: 'Destiny' })
+      }
+      if (legendarySet.has(lv)) {
+        slots.push({ level: lv, slotIndex: slotIndex++, pool: 'legendary', sourceLabel: 'Legendary' })
+      }
+    }
+  }
+
   return { slots, autoGranted }
 }
 
@@ -98,7 +141,7 @@ function checkPrefixFeatFitsSlot(
   skillTomeMap: Map<SkillId, number>,
 ): string | null {
   const lv = slot.level
-  if (slot.pool !== 'any' && (!def.bonusPools || !def.bonusPools.includes(slot.pool))) {
+  if (!isFeatEligibleForPool(def, slot.pool)) {
     return `Not eligible for ${slot.sourceLabel} pool`
   }
   if (def.minCharacterLevel && lv < def.minCharacterLevel) {
@@ -161,10 +204,10 @@ export function assignFeatsToSequence(
   const takenFeatIds = completedLv > 0 ? (config.currentProgress?.takenFeatIds ?? []) : []
   const takenFeatPins = completedLv > 0 ? (config.currentProgress?.takenFeatPins ?? []) : []
 
-  // Precompute per-level BAB, class counts, seen classes, and skill tome map
-  const babAt: number[] = new Array(21).fill(0)
-  const classCountsAt: Array<Partial<Record<ClassId, number>>> = Array.from({ length: 21 }, () => ({}))
-  const seenClassesAt: Array<Set<ClassId>> = Array.from({ length: 21 }, () => new Set<ClassId>())
+  // Precompute per-level BAB, class counts, seen classes (1..36), and skill tome map
+  const babAt: number[] = new Array(37).fill(0)
+  const classCountsAt: Array<Partial<Record<ClassId, number>>> = Array.from({ length: 37 }, () => ({}))
+  const seenClassesAt: Array<Set<ClassId>> = Array.from({ length: 37 }, () => new Set<ClassId>())
   const runningCounts: Partial<Record<ClassId, number>> = {}
   const runningSeen = new Set<ClassId>()
 
@@ -175,6 +218,11 @@ export function assignFeatsToSequence(
     classCountsAt[lv] = { ...runningCounts }
     seenClassesAt[lv] = new Set(runningSeen)
     babAt[lv] = getBabFromClassCounts(runningCounts)
+  }
+  for (let lv = 21; lv <= 36; lv++) {
+    classCountsAt[lv] = classCountsAt[20]
+    seenClassesAt[lv] = seenClassesAt[20]
+    babAt[lv] = babAt[20] + getEpicBabBonus(lv)
   }
 
   const skillTomeMap = new Map<SkillId, number>()
@@ -513,6 +561,23 @@ export function assignFeatsToSequence(
     )
   }
 
+  // Enforce hard antiPrereqFeatIds (e.g. Two Weapon Specialty cannot be combined with TWF)
+  const allSelectedIds = new Set<string>([
+    ...config.requiredFeats.map((f) => f.featId),
+    ...takenFeatIds,
+    ...autoGranted.map((a) => a.featId),
+  ])
+  for (const fid of allSelectedIds) {
+    const def = featMap.get(fid)
+    if (!def?.antiPrereqFeatIds) continue
+    for (const antiId of def.antiPrereqFeatIds) {
+      if (allSelectedIds.has(antiId)) {
+        const antiName = featMap.get(antiId)?.name ?? antiId
+        return infeasible(slots, `${def.name} cannot be combined with ${antiName}.`)
+      }
+    }
+  }
+
   // Filter out required feats already taken in Mid-TR or auto-granted (if not pinned)
   const toAssign: Array<{
     entryIdx: number
@@ -521,6 +586,29 @@ export function assignFeatsToSequence(
     pinLevel?: number
     pinSlotIndex?: number
   }> = []
+  // Pre-match takenRemaining against unpinned (or prefix-pinned) entries first so future/Lv 21-36 pins on repeatable feats are preserved
+  const consumedByTakenIdx = new Set<number>()
+  if (takenRemaining.size > 0) {
+    for (const pass of ['unpinned', 'future_pinned'] as const) {
+      for (let i = 0; i < config.requiredFeats.length; i++) {
+        if (consumedByTakenIdx.has(i)) continue
+        const entry = config.requiredFeats[i]
+        const isFuturePinned = entry.pinLevel !== undefined && entry.pinLevel > completedLv
+        if (pass === 'unpinned' && isFuturePinned) continue
+        if (pass === 'future_pinned' && !isFuturePinned) continue
+        const rem = takenRemaining.get(entry.featId) ?? 0
+        if (rem > 0) {
+          takenRemaining.set(entry.featId, rem - 1)
+          consumedByTakenIdx.add(i)
+          const match = takenAssignments.find(
+            (ta) => ta.featId === entry.featId && ta.reqIndex === undefined,
+          )
+          if (match) match.reqIndex = i
+        }
+      }
+    }
+  }
+
   for (let i = 0; i < config.requiredFeats.length; i++) {
     const entry = config.requiredFeats[i]
     const def = featMap.get(entry.featId)
@@ -552,11 +640,7 @@ export function assignFeatsToSequence(
         failureReason: `${def.name} cannot be taken by ${RACE_MAP[config.raceId].name}.`,
       }
     }
-    const remTaken = takenRemaining.get(entry.featId) ?? 0
-    if (remTaken > 0) {
-      takenRemaining.set(entry.featId, remTaken - 1)
-      const match = takenAssignments.find((ta) => ta.featId === entry.featId && ta.reqIndex === undefined)
-      if (match) match.reqIndex = i
+    if (consumedByTakenIdx.has(i)) {
       continue
     }
     const autoLv = autoGrantLevelByFeat.get(entry.featId)
@@ -581,7 +665,7 @@ export function assignFeatsToSequence(
       requiredSkillFloors: [],
       failureReason:
         completedLv > 0
-          ? `Requires ${toAssign.length} remaining feats in Lv ${completedLv + 1}–20, but only ${assignableSlots.length} feat slots remain (mark feats you already took in Resume Mid-TR).`
+          ? `Requires ${toAssign.length} remaining feats in Lv ${completedLv + 1}–${isEpicPlanningActive(config) ? 36 : 20}, but only ${assignableSlots.length} feat slots remain (mark feats you already took in Resume Mid-TR).`
           : `Requires ${toAssign.length} selectable feats, but only ${slots.length} feat slots are available.`,
     }
   }
@@ -599,7 +683,7 @@ export function assignFeatsToSequence(
         continue
       }
       if (def.minCharacterLevel && lv < def.minCharacterLevel) continue
-      if (slot.pool !== 'any' && (!def.bonusPools || !def.bonusPools.includes(slot.pool))) {
+      if (!isFeatEligibleForPool(def, slot.pool)) {
         continue
       }
       if (def.minBab && babAt[lv] < def.minBab) continue
@@ -624,12 +708,13 @@ export function assignFeatsToSequence(
         if (!classOk) continue
       }
 
-      // Skill cap checks
+      // Skill cap checks (trained skill ranks cap at Heroic Lv 20)
       let skillsOk = true
       if (def.minSkills) {
+        const skillCapLv = Math.min(20, lv)
         for (const [sid, req] of Object.entries(def.minSkills)) {
           if (req === undefined) continue
-          const capHalf = getMaxHalfRanksAtLevel(sid as SkillId, seenClassesAt[lv], lv)
+          const capHalf = getMaxHalfRanksAtLevel(sid as SkillId, seenClassesAt[skillCapLv], skillCapLv)
           const tome = getActiveSkillTomeBonus(skillTomeMap.get(sid as SkillId) ?? 0, lv)
           if (Math.floor(capHalf / 2) + tome < req) {
             skillsOk = false
@@ -687,7 +772,7 @@ export function assignFeatsToSequence(
     const candOrd = slotOrderValue(candidateSlotIdx)
     const candLv = slots[candidateSlotIdx].level
 
-    // Check this feat's prerequisites
+    // Check this feat's prerequisites (all-of)
     if (def.prereqFeats) {
       for (const prereqId of def.prereqFeats) {
         const autoLv = autoLevelByFeat.get(prereqId)
@@ -701,21 +786,57 @@ export function assignFeatsToSequence(
       }
     }
 
-    // Check any already-assigned feat that depends on this feat
+    // Check this feat's OR-prerequisites (any-of feat or race)
+    if (def.prereqAnyFeats && def.prereqAnyFeats.length > 0) {
+      const raceBypass = Boolean(def.prereqOrRaces?.includes(config.raceId))
+      if (!raceBypass) {
+        const anySatisfied = def.prereqAnyFeats.some((prereqId) => {
+          const autoLv = autoLevelByFeat.get(prereqId)
+          if (autoLv !== undefined && autoLv <= candLv) return true
+          const pIndices = featIdToIndices.get(prereqId)
+          if (!pIndices || pIndices.length === 0) return false
+          return pIndices.some(
+            (pIdx) => assignedSlotIdx[pIdx] === -1 || slotOrderValue(assignedSlotIdx[pIdx]) < candOrd,
+          )
+        })
+        if (!anySatisfied) return false
+      }
+    }
+
+    // Check any already-assigned feat that depends on this feat (all-of or any-of)
+    const myFid = toAssign[featIdx].featId
     for (let other = 0; other < toAssign.length; other++) {
       if (assignedSlotIdx[other] === -1) continue
-      const oPrereqs = toAssign[other].def.prereqFeats
-      if (!oPrereqs || !oPrereqs.includes(toAssign[featIdx].featId)) continue
-      const autoLv = autoLevelByFeat.get(toAssign[featIdx].featId)
+      const oDef = toAssign[other].def
       const oOrd = slotOrderValue(assignedSlotIdx[other])
       const oLv = slots[assignedSlotIdx[other]].level
-      if (autoLv !== undefined && autoLv <= oLv) continue
-      const pIndices = featIdToIndices.get(toAssign[featIdx].featId) ?? [featIdx]
-      const satisfiedByAnyCopy = pIndices.some((pIdx) => {
-        if (pIdx === featIdx) return candOrd < oOrd
-        return assignedSlotIdx[pIdx] === -1 || slotOrderValue(assignedSlotIdx[pIdx]) < oOrd
-      })
-      if (!satisfiedByAnyCopy) return false
+      if (oDef.prereqFeats?.includes(myFid)) {
+        const autoLv = autoLevelByFeat.get(myFid)
+        if (autoLv === undefined || autoLv > oLv) {
+          const pIndices = featIdToIndices.get(myFid) ?? [featIdx]
+          const satisfiedByAnyCopy = pIndices.some((pIdx) => {
+            if (pIdx === featIdx) return candOrd < oOrd
+            return assignedSlotIdx[pIdx] === -1 || slotOrderValue(assignedSlotIdx[pIdx]) < oOrd
+          })
+          if (!satisfiedByAnyCopy) return false
+        }
+      }
+      if (
+        oDef.prereqAnyFeats?.includes(myFid) &&
+        !oDef.prereqOrRaces?.includes(config.raceId)
+      ) {
+        const anySatisfied = oDef.prereqAnyFeats.some((pid) => {
+          const autoLv = autoLevelByFeat.get(pid)
+          if (autoLv !== undefined && autoLv <= oLv) return true
+          const pIndices = featIdToIndices.get(pid)
+          if (!pIndices) return false
+          return pIndices.some((pIdx) => {
+            if (pIdx === featIdx) return candOrd < oOrd
+            return assignedSlotIdx[pIdx] === -1 || slotOrderValue(assignedSlotIdx[pIdx]) < oOrd
+          })
+        })
+        if (!anySatisfied) return false
+      }
     }
 
     return true
@@ -732,7 +853,7 @@ export function assignFeatsToSequence(
   }
 
   let nodes = 0
-  const MAX_NODES = 6000
+  const MAX_NODES = 25000
   let bestCost = Number.POSITIVE_INFINITY
   let bestAssigned: Int32Array | null = null
 
@@ -797,7 +918,7 @@ export function assignFeatsToSequence(
         const neededRanks = Math.max(0, req - tome)
         if (neededRanks > 0) {
           requiredSkillFloors.push({
-            level: slot.level,
+            level: Math.min(20, slot.level),
             skillId: sid as SkillId,
             minHalfRanks: neededRanks * 2,
           })
@@ -835,8 +956,17 @@ export function diagnoseFeatInfeasibility(config: TrPlannerConfig): string[] {
   const maxBab20 = getBabFromClassCounts(finalCounts)
 
   // Total available selectable slots
+  const epicActive = isEpicPlanningActive(config)
+  const maxLevel = epicActive ? 36 : 20
+  const maxBab = maxBab20 + (epicActive ? 5 : 0)
+
   const race = RACE_MAP[config.raceId]
-  let totalSlots = STANDARD_FEAT_LEVELS.length + (race.extraLevel1Feat ? 1 : 0)
+  let totalSlots =
+    STANDARD_FEAT_LEVELS.length +
+    (race.extraLevel1Feat ? 1 : 0) +
+    (epicActive
+      ? EPIC_FEAT_LEVELS.length + EPIC_DESTINY_FEAT_LEVELS.length + LEGENDARY_FEAT_LEVELS.length
+      : 0)
   const autoFeatIds = new Set<string>()
   for (const e of activeSplit) {
     const cls = CLASS_MAP[e.classId]
@@ -873,13 +1003,40 @@ export function diagnoseFeatInfeasibility(config: TrPlannerConfig): string[] {
     const remainingSlots = Math.max(0, totalSlots - usedSlotsCount)
     if (selectableRequired.length > remainingSlots) {
       issues.push(
-        `Requires ${selectableRequired.length} remaining feats in Lv ${completedLv + 1}–20, but only ${remainingSlots} selectable feat slots remain (mark already-taken feats in Resume Mid-TR).`,
+        `Requires ${selectableRequired.length} remaining feats in Lv ${completedLv + 1}–${maxLevel}, but only ${remainingSlots} selectable feat slots remain (mark already-taken feats in Resume Mid-TR).`,
       )
     }
   } else if (selectableRequired.length > totalSlots) {
     issues.push(
-      `Selected ${selectableRequired.length} feats, but this split only grants ${totalSlots} selectable heroic feat slots.`,
+      `Selected ${selectableRequired.length} feats, but this split only grants ${totalSlots} selectable ${epicActive ? 'Lv 1–36' : 'heroic'} feat slots.`,
     )
+  }
+
+  if (epicActive) {
+    let epicOnlyCount = 0
+    let destinyCount = 0
+    let legendaryCount = 0
+    for (const f of selectableRequired) {
+      const tier = featMap.get(f.featId)?.tier ?? 'heroic'
+      if (tier === 'epic') epicOnlyCount += 1
+      else if (tier === 'epic_destiny') destinyCount += 1
+      else if (tier === 'legendary') legendaryCount += 1
+    }
+    if (legendaryCount > LEGENDARY_FEAT_LEVELS.length) {
+      issues.push(
+        `Selected ${legendaryCount} Legendary (Scion) feats, but only ${LEGENDARY_FEAT_LEVELS.length} Legendary feat slot exists (Lv 30).`,
+      )
+    }
+    if (destinyCount > EPIC_DESTINY_FEAT_LEVELS.length) {
+      issues.push(
+        `Selected ${destinyCount} Epic Destiny feats, but only ${EPIC_DESTINY_FEAT_LEVELS.length} Epic Destiny slots exist (Lv 22, 25, 28, 31, 34).`,
+      )
+    }
+    if (epicOnlyCount > EPIC_FEAT_LEVELS.length) {
+      issues.push(
+        `Selected ${epicOnlyCount} Epic feats, but only ${EPIC_FEAT_LEVELS.length} Epic feat slots exist (Lv 21, 24, 27, 30, 33, 36).`,
+      )
+    }
   }
 
   const selectedIds = new Set([
@@ -913,16 +1070,16 @@ export function diagnoseFeatInfeasibility(config: TrPlannerConfig): string[] {
     if (def.excludedRaces && def.excludedRaces.includes(config.raceId)) {
       issues.push(`${def.name} cannot be taken by ${race.name}.`)
     }
-    if (def.minBab && maxBab20 < def.minBab) {
-      issues.push(`${def.name} requires BAB +${def.minBab}, but this split's maximum BAB is +${maxBab20}.`)
+    if (def.minBab && maxBab < def.minBab) {
+      issues.push(`${def.name} requires BAB +${def.minBab}, but this split's maximum BAB is +${maxBab}.`)
     }
     if (def.minAbilities) {
       for (const [ab, req] of Object.entries(def.minAbilities)) {
         if (req === undefined) continue
-        const maxAb = getAbilityScoreAtLevel(config, ab as AbilityId, 20)
+        const maxAb = getAbilityScoreAtLevel(config, ab as AbilityId, maxLevel)
         if (maxAb < req) {
           issues.push(
-            `${def.name} requires ${ABILITY_LABELS[ab as AbilityId]} ${req}, but your ${ABILITY_LABELS[ab as AbilityId]} only reaches ${maxAb} by Lv 20.`,
+            `${def.name} requires ${ABILITY_LABELS[ab as AbilityId]} ${req}, but your ${ABILITY_LABELS[ab as AbilityId]} only reaches ${maxAb} by Lv ${maxLevel}.`,
           )
         }
       }
@@ -941,6 +1098,21 @@ export function diagnoseFeatInfeasibility(config: TrPlannerConfig): string[] {
         }
       }
     }
+    if (def.prereqAnyFeats && def.prereqAnyFeats.length > 0) {
+      const hasAnyFeat = def.prereqAnyFeats.some((p) => selectedIds.has(p))
+      const hasOrRace = Boolean(def.prereqOrRaces?.includes(config.raceId))
+      if (!hasAnyFeat && !hasOrRace) {
+        const names = def.prereqAnyFeats.map((p) => featMap.get(p)?.name ?? p).join(' or ')
+        issues.push(`${def.name} requires one of: ${names}.`)
+      }
+    }
+    if (def.antiPrereqFeatIds) {
+      for (const a of def.antiPrereqFeatIds) {
+        if (selectedIds.has(a)) {
+          issues.push(`${def.name} cannot be taken with ${featMap.get(a)?.name ?? a}.`)
+        }
+      }
+    }
     if (def.minSkills) {
       const activeIds = activeSplit.map((e) => e.classId)
       const seen = new Set<ClassId>(activeIds)
@@ -948,7 +1120,7 @@ export function diagnoseFeatInfeasibility(config: TrPlannerConfig): string[] {
       for (const item of config.skillPriorities) {
         if (item.skillTome) skillTomeMap.set(item.skillId, item.skillTome)
       }
-      const effLv = entry.pinLevel ?? 20
+      const effLv = Math.min(20, entry.pinLevel ?? 20)
       for (const [sid, req] of Object.entries(def.minSkills)) {
         if (req === undefined) continue
         const maxRanks = Math.floor(getMaxHalfRanksAtLevel(sid as SkillId, seen, effLv) / 2)
@@ -988,23 +1160,23 @@ export interface FeatSlotDropEvaluation {
 function checkFeatFitsSlot(
   def: DdoFeatDef,
   slot: FeatSlot,
-  rows: LevelAllocationRow[],
+  babByLevel: Map<number, number>,
   config: TrPlannerConfig,
   classCountsByLevel: Array<Partial<Record<ClassId, number>>>,
   seenClassesByLevel: Array<Set<ClassId>>,
   skillTomeMap: Map<SkillId, number>,
 ): string | null {
-  const row = rows[slot.level - 1]
-  if (!row) return `Invalid level ${slot.level}`
+  const bab = babByLevel.get(slot.level)
+  if (bab === undefined) return `Invalid level ${slot.level}`
 
-  if (slot.pool !== 'any' && (!def.bonusPools || !def.bonusPools.includes(slot.pool))) {
+  if (!isFeatEligibleForPool(def, slot.pool)) {
     return `Not eligible for ${slot.sourceLabel} pool`
   }
   if (def.minCharacterLevel && slot.level < def.minCharacterLevel) {
     return `Requires Character Lv ${def.minCharacterLevel}+`
   }
-  if (def.minBab && row.bab < def.minBab) {
-    return `Requires BAB +${def.minBab} (Lv ${slot.level} has +${row.bab})`
+  if (def.minBab && bab < def.minBab) {
+    return `Requires BAB +${def.minBab} (Lv ${slot.level} has +${bab})`
   }
   if (def.minAbilities) {
     for (const [ab, req] of Object.entries(def.minAbilities)) {
@@ -1015,8 +1187,9 @@ function checkFeatFitsSlot(
       }
     }
   }
+  const heroicIdx = Math.min(20, slot.level) - 1
   if (def.minClassLevels && def.minClassLevels.length > 0) {
-    const counts = classCountsByLevel[slot.level - 1] ?? {}
+    const counts = classCountsByLevel[heroicIdx] ?? {}
     const ok = def.minClassLevels.some((r) => (counts[r.classId] ?? 0) >= r.level)
     if (!ok) {
       const desc = def.minClassLevels.map((r) => `${CLASS_MAP[r.classId].shortName} ${r.level}`).join(' or ')
@@ -1024,7 +1197,7 @@ function checkFeatFitsSlot(
     }
   }
   if (def.minSkills) {
-    const seen = seenClassesByLevel[slot.level - 1] ?? new Set<ClassId>()
+    const seen = seenClassesByLevel[heroicIdx] ?? new Set<ClassId>()
     const completedLv = config.currentProgress?.currentLevel ?? 0
     const baseline =
       completedLv > 0 && slot.level <= completedLv
@@ -1033,9 +1206,10 @@ function checkFeatFitsSlot(
     const trackedSkillIds = baseline
       ? new Set(config.skillPriorities.map((p) => p.skillId))
       : null
+    const skillCapLv = Math.min(20, slot.level)
     for (const [sid, req] of Object.entries(def.minSkills)) {
       if (req === undefined) continue
-      const capHalf = getMaxHalfRanksAtLevel(sid as SkillId, seen, slot.level)
+      const capHalf = getMaxHalfRanksAtLevel(sid as SkillId, seen, skillCapLv)
       const tome = getActiveSkillTomeBonus(skillTomeMap.get(sid as SkillId) ?? 0, slot.level)
       if (Math.floor(capHalf / 2) + tome < req) {
         return `Requires ${req} ranks of ${SKILL_MAP[sid as SkillId].name}`
@@ -1053,9 +1227,7 @@ function checkFeatFitsSlot(
 
 /**
  * Evaluates whether dragging `sourceFeat` from `sourceSlot` onto `targetSlot`
- * (optionally occupied by `targetFeat`) is valid in the current 1–20 leveling plan.
- * Checks slot pool, BAB, ability scores, class levels, skill caps, prerequisite ordering,
- * dependent feat ordering, and bidirectional swap compatibility.
+ * (optionally occupied by `targetFeat`) is valid in the current 1–36 leveling plan.
  */
 export function evaluateFeatSlotDrop(
   sourceFeat: AssignedFeat,
@@ -1065,6 +1237,7 @@ export function evaluateFeatSlotDrop(
   rows: LevelAllocationRow[],
   config: TrPlannerConfig,
   featMap: Map<string, DdoFeatDef>,
+  epicRows: EpicLevelFeatRow[] = [],
 ): FeatSlotDropEvaluation {
   if (sourceSlot.level === targetSlot.level && sourceSlot.slotIndex === targetSlot.slotIndex) {
     return { allowed: true, mode: 'self', reason: 'Current slot' }
@@ -1088,7 +1261,8 @@ export function evaluateFeatSlotDrop(
     return { allowed: false, mode: 'invalid', reason: 'Unknown feat' }
   }
 
-  // Precompute per-level class counts, seen classes, and skill tomes
+  // Precompute per-level BAB, class counts, seen classes, and skill tomes
+  const babByLevel = new Map<number, number>()
   const classCountsByLevel: Array<Partial<Record<ClassId, number>>> = []
   const seenClassesByLevel: Array<Set<ClassId>> = []
   const runningCounts: Partial<Record<ClassId, number>> = {}
@@ -1098,6 +1272,10 @@ export function evaluateFeatSlotDrop(
     runningSeen.add(r.classId)
     classCountsByLevel.push({ ...runningCounts })
     seenClassesByLevel.push(new Set(runningSeen))
+    babByLevel.set(r.level, r.bab)
+  }
+  for (const er of epicRows) {
+    babByLevel.set(er.level, er.bab)
   }
 
   const skillTomeMap = new Map<SkillId, number>()
@@ -1109,7 +1287,7 @@ export function evaluateFeatSlotDrop(
   const sourceFitErr = checkFeatFitsSlot(
     sourceDef,
     targetSlot,
-    rows,
+    babByLevel,
     config,
     classCountsByLevel,
     seenClassesByLevel,
@@ -1128,7 +1306,7 @@ export function evaluateFeatSlotDrop(
     const targetFitErr = checkFeatFitsSlot(
       targetDef,
       sourceSlot,
-      rows,
+      babByLevel,
       config,
       classCountsByLevel,
       seenClassesByLevel,
@@ -1143,12 +1321,13 @@ export function evaluateFeatSlotDrop(
     }
   }
 
-  // 3. Simulate resulting positions of all feats and verify prerequisite ordering
+  // 3. Simulate resulting positions of all feats (Lv 1–36) and verify prerequisite ordering
   const orderVal = (lv: number, sIdx: number) => lv * 10 + sIdx
   const autoLevelByFeat = new Map<string, number>()
   const simulatedFeats: Array<{ featId: string; featName: string; level: number; slotIndex: number }> = []
 
-  for (const r of rows) {
+  const allFeatRows: Array<{ feats: AssignedFeat[] }> = [...rows, ...epicRows]
+  for (const r of allFeatRows) {
     for (const f of r.feats) {
       if (f.isAutoGranted || f.slotIndex < 0) {
         const prev = autoLevelByFeat.get(f.featId)
@@ -1189,18 +1368,35 @@ export function evaluateFeatSlotDrop(
 
   for (const sf of simulatedFeats) {
     const def = featMap.get(sf.featId)
-    if (!def?.prereqFeats) continue
+    if (!def) continue
     const sfOrd = orderVal(sf.level, sf.slotIndex)
-    for (const prereqId of def.prereqFeats) {
-      const autoLv = autoLevelByFeat.get(prereqId)
-      if (autoLv !== undefined && autoLv <= sf.level) continue
-      const prereqOrd = earliestOrderByFeat.get(prereqId)
-      if (prereqOrd === undefined || prereqOrd >= sfOrd) {
-        const prereqName = featMap.get(prereqId)?.name ?? prereqId
+    if (def.prereqFeats) {
+      for (const prereqId of def.prereqFeats) {
+        const autoLv = autoLevelByFeat.get(prereqId)
+        if (autoLv !== undefined && autoLv <= sf.level) continue
+        const prereqOrd = earliestOrderByFeat.get(prereqId)
+        if (prereqOrd === undefined || prereqOrd >= sfOrd) {
+          const prereqName = featMap.get(prereqId)?.name ?? prereqId
+          return {
+            allowed: false,
+            mode: 'invalid',
+            reason: `${sf.featName} must be taken after ${prereqName}`,
+          }
+        }
+      }
+    }
+    if (def.prereqAnyFeats && def.prereqAnyFeats.length > 0 && !def.prereqOrRaces?.includes(config.raceId)) {
+      const anyOk = def.prereqAnyFeats.some((prereqId) => {
+        const autoLv = autoLevelByFeat.get(prereqId)
+        if (autoLv !== undefined && autoLv <= sf.level) return true
+        const prereqOrd = earliestOrderByFeat.get(prereqId)
+        return prereqOrd !== undefined && prereqOrd < sfOrd
+      })
+      if (!anyOk) {
         return {
           allowed: false,
           mode: 'invalid',
-          reason: `${sf.featName} must be taken after ${prereqName}`,
+          reason: `${sf.featName} must be taken after one of its prerequisite feats`,
         }
       }
     }
@@ -1221,7 +1417,7 @@ export function evaluateFeatSlotDrop(
 }
 
 /**
- * Precomputes drop evaluations for every available feat slot in the 1–20 plan
+ * Precomputes drop evaluations for every available feat slot in the 1–36 plan
  * once on drag start so rendering stays O(1) per slot during drag-over.
  */
 export function evaluateAllFeatSlotDrops(
@@ -1230,16 +1426,21 @@ export function evaluateAllFeatSlotDrops(
   rows: LevelAllocationRow[],
   config: TrPlannerConfig,
   featMap: Map<string, DdoFeatDef>,
+  epicRows: EpicLevelFeatRow[] = [],
 ): Map<string, FeatSlotDropEvaluation> {
   const map = new Map<string, FeatSlotDropEvaluation>()
-  for (const row of rows) {
+  const allSlotRows: Array<{ feats: AssignedFeat[]; availableFeatSlots: FeatSlot[] }> = [
+    ...rows,
+    ...epicRows,
+  ]
+  for (const row of allSlotRows) {
     const selectable = row.feats.filter((f) => !f.isAutoGranted && f.slotIndex >= 0)
     for (const slot of row.availableFeatSlots) {
       const assigned = selectable.find((f) => f.slotIndex === slot.slotIndex)
       const key = `${slot.level}:${slot.slotIndex}`
       map.set(
         key,
-        evaluateFeatSlotDrop(sourceFeat, sourceSlot, slot, assigned, rows, config, featMap),
+        evaluateFeatSlotDrop(sourceFeat, sourceSlot, slot, assigned, rows, config, featMap, epicRows),
       )
     }
   }

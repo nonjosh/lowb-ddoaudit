@@ -41,3 +41,13 @@ Key source files:
 ## Local Assets
 
 - Official feat icons live in `public/feat-icons/{featId}.png` (fetched via `scripts/download-feat-icons.ts`), with category RPG-glyph fallback (`react-icons/gi`) in `TrPlannerIcons.tsx`.
+
+## Epic, Epic Destiny & Legendary Feats (Lv 21–36)
+
+- **Epic Feat slots (6):** Lv `21, 24, 27, 30, 33, 36` (`pool: 'epic_general'`). Accept any Heroic or Epic feat whose prerequisites are met (including the Lv 30+ `Legendary ...` upgrade feats: `Legendary Martial Arts`, `Legendary Sneak Attack`, `Legendary Spell Focus`, `Legendary Strength of Arms`, `Legendary Trick Shot`).
+- **Epic Destiny Feat slots (5):** Lv `22, 25, 28, 31, 34` (`pool: 'epic_destiny'`). Accept Epic Destiny feats (plus `Toughness`).
+- **Legendary Feat slot (1):** Lv `30` (`pool: 'legendary'`), granted alongside the Lv 30 Epic Feat slot. Only accepts `Scion of ...` feats.
+- **Epic BAB:** `+1` at Lv `21, 23, 25, 27, 29` (+5 max); `+0` at Legendary Lv `31–36`.
+- **Ability increases & tomes:** `+1` at Lv `24, 28, 32, 36`. Ability tomes follow the in-game U37.1 schedule (`+2` at Lv 1+, `+3` at Lv 3+, `+4` at Lv 7+, `+5` at Lv 11+, `+6` at Lv 15+, `+7` at Lv 19+, `+8` at Lv 22+) for displayed stats and feat prerequisites (while skill points keep `L - 1` timing).
+- **Anti-requisites & OR-prereqs:** Some Epic/Destiny feats enforce `antiPrereqFeatIds` (e.g. `Two Weapon Specialty` cannot be taken with `Two Weapon Fighting`) or `prereqAnyFeats` / `prereqOrRaces` (e.g. `Scion of the Feywild` or `Elven` / `Construct Exemplar`).
+- **Catalog:** `src/domains/trPlanner/epicFeatData.ts` (`DDO_EPIC_FEATS`, `DDO_EPIC_DESTINY_FEATS`, `DDO_LEGENDARY_FEATS`), merged into `DDO_ALL_FEATS` in `src/domains/trPlanner/featData.ts`.

@@ -2,11 +2,12 @@ import {
   ABILITY_IDS,
   CLASS_MAP,
   DEFAULT_TR_PLANNER_CONFIG,
+  EPIC_LEVEL_UP_MILESTONES,
   LEVEL_UP_MILESTONES,
   RACE_MAP,
   SKILL_MAP,
 } from './ddoData'
-import { DDO_HEROIC_FEATS } from './featData'
+import { DDO_ALL_FEATS, DDO_HEROIC_FEATS } from './featData'
 import type {
   AbilityId,
   ClassId,
@@ -24,9 +25,10 @@ import type {
 } from './types'
 
 const MAX_ENCODED_PLAN_LENGTH = 16_384
-const MAX_FEATS_COUNT = 30
+const MAX_FEATS_COUNT = 40
 const CUSTOM_FEAT_ID_RE = /^custom_[a-z0-9_]{1,80}$/
-const BUILTIN_FEAT_IDS = new Set<string>(DDO_HEROIC_FEATS.map((f) => f.id))
+const BUILTIN_FEAT_IDS = new Set<string>(DDO_ALL_FEATS.map((f) => f.id))
+const HEROIC_BUILTIN_FEAT_IDS = new Set<string>(DDO_HEROIC_FEATS.map((f) => f.id))
 const VALID_POOLS = new Set<FeatPoolId>([
   'fighter',
   'wizard',
@@ -138,6 +140,10 @@ export function sanitizeTrPlannerConfig(raw: unknown): TrPlannerConfig | null {
     const val = rawLevelUps[String(m)]
     levelUpAbilities[m] = isValidAbilityId(val) ? val : fallback.levelUpAbilities[m]
   }
+  for (const m of EPIC_LEVEL_UP_MILESTONES) {
+    const val = rawLevelUps[String(m)]
+    levelUpAbilities[m] = isValidAbilityId(val) ? val : levelUpAbilities[20]
+  }
 
   const pinnedLevels: Partial<Record<number, ClassId>> = {}
   if (isPlainObject(raw.pinnedLevels)) {
@@ -194,6 +200,7 @@ export function sanitizeTrPlannerConfig(raw: unknown): TrPlannerConfig | null {
   }
 
   const validFeatIds = new Set<string>([...BUILTIN_FEAT_IDS, ...seenCustomIds])
+  const validHeroicFeatIds = new Set<string>([...HEROIC_BUILTIN_FEAT_IDS, ...seenCustomIds])
 
   const requiredFeats: RequiredFeatEntry[] = []
   if (Array.isArray(raw.requiredFeats)) {
@@ -206,7 +213,7 @@ export function sanitizeTrPlannerConfig(raw: unknown): TrPlannerConfig | null {
         hasPinLevel && typeof item.pinSlotIndex === 'number' && Number.isFinite(item.pinSlotIndex)
       requiredFeats.push({
         featId: fid,
-        ...(hasPinLevel ? { pinLevel: clampInt(item.pinLevel, 1, 20, 1) } : {}),
+        ...(hasPinLevel ? { pinLevel: clampInt(item.pinLevel, 1, 36, 1) } : {}),
         ...(hasPinSlot ? { pinSlotIndex: clampInt(item.pinSlotIndex, 0, 5, 0) } : {}),
       })
       if (requiredFeats.length >= MAX_FEATS_COUNT) break
@@ -248,7 +255,7 @@ export function sanitizeTrPlannerConfig(raw: unknown): TrPlannerConfig | null {
             const rawFid = rawCp.takenFeatIds[i]
             if (typeof rawFid !== 'string') continue
             const fid = rawFid.trim()
-            if (!validFeatIds.has(fid)) continue
+            if (!validHeroicFeatIds.has(fid)) continue
             takenFeatIds.push(fid)
             const rawPin = rawPins ? rawPins[i] : null
             if (

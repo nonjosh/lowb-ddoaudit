@@ -12,13 +12,115 @@ import {
 } from 'react-icons/gi'
 
 import { CLASS_MAP } from '@/domains/trPlanner/ddoData'
-import type { AbilityId, ClassId, FeatCategory, SkillId } from '@/domains/trPlanner/types'
+import type {
+  AbilityId,
+  ClassId,
+  FeatCategory,
+  FeatPoolId,
+  FeatTier,
+  SkillId,
+} from '@/domains/trPlanner/types'
 
 export const BONUS_FEAT_BG = '#b39ddb'
 export const BONUS_FEAT_TEXT = '#140e24'
 export const BONUS_FEAT_BORDER = 'rgba(179, 157, 219, 0.65)'
 
+export interface FeatPoolStyle {
+  bg: string
+  text: string
+  border: string
+  emptyBorder: string
+  emptyBg: string
+  accent: string
+  isHighTier: boolean
+}
+
+const HEROIC_GENERAL_STYLE: FeatPoolStyle = {
+  bg: 'primary.main',
+  text: 'primary.contrastText',
+  border: 'rgba(144, 202, 249, 0.65)',
+  emptyBorder: 'rgba(144, 202, 249, 0.55)',
+  emptyBg: 'rgba(255, 255, 255, 0.03)',
+  accent: '#90caf9',
+  isHighTier: false,
+}
+
+const HEROIC_BONUS_STYLE: FeatPoolStyle = {
+  bg: BONUS_FEAT_BG,
+  text: BONUS_FEAT_TEXT,
+  border: 'rgba(179, 157, 219, 0.7)',
+  emptyBorder: BONUS_FEAT_BORDER,
+  emptyBg: 'rgba(179, 157, 219, 0.06)',
+  accent: BONUS_FEAT_BG,
+  isHighTier: false,
+}
+
+const EPIC_GENERAL_STYLE: FeatPoolStyle = {
+  bg: '#ffb74d',
+  text: '#231400',
+  border: '#ffe082',
+  emptyBorder: 'rgba(255, 183, 77, 0.78)',
+  emptyBg: 'rgba(255, 183, 77, 0.08)',
+  accent: '#ffb74d',
+  isHighTier: true,
+}
+
+const EPIC_DESTINY_STYLE: FeatPoolStyle = {
+  bg: '#26c6da',
+  text: '#002229',
+  border: '#80deea',
+  emptyBorder: 'rgba(38, 198, 218, 0.78)',
+  emptyBg: 'rgba(38, 198, 218, 0.08)',
+  accent: '#4dd0e1',
+  isHighTier: true,
+}
+
+const LEGENDARY_STYLE: FeatPoolStyle = {
+  bg: '#f48fb1',
+  text: '#2b0716',
+  border: '#f8bbd0',
+  emptyBorder: 'rgba(244, 143, 177, 0.85)',
+  emptyBg: 'rgba(244, 143, 177, 0.10)',
+  accent: '#f48fb1',
+  isHighTier: true,
+}
+
+// eslint-disable-next-line react-refresh/only-export-components
+export function getFeatPoolStyle(pool: 'any' | FeatPoolId): FeatPoolStyle {
+  if (pool === 'any') return HEROIC_GENERAL_STYLE
+  if (pool === 'epic_general') return EPIC_GENERAL_STYLE
+  if (pool === 'epic_destiny') return EPIC_DESTINY_STYLE
+  if (pool === 'legendary') return LEGENDARY_STYLE
+  return HEROIC_BONUS_STYLE
+}
+
+// eslint-disable-next-line react-refresh/only-export-components
+export const FEAT_TIER_BADGE_STYLES: Record<
+  Exclude<FeatTier, 'heroic'>,
+  { label: string; bgcolor: string; color: string; borderColor: string }
+> = {
+  epic: {
+    label: 'Epic',
+    bgcolor: 'rgba(255, 183, 77, 0.16)',
+    color: '#ffb74d',
+    borderColor: 'rgba(255, 183, 77, 0.65)',
+  },
+  epic_destiny: {
+    label: 'Destiny',
+    bgcolor: 'rgba(38, 198, 218, 0.16)',
+    color: '#4dd0e1',
+    borderColor: 'rgba(38, 198, 218, 0.65)',
+  },
+  legendary: {
+    label: 'Legendary',
+    bgcolor: 'rgba(244, 143, 177, 0.18)',
+    color: '#f48fb1',
+    borderColor: 'rgba(244, 143, 177, 0.72)',
+  },
+}
+
 const SAFE_ICON_ID_RE = /^[a-z0-9_-]+$/
+const FAILED_ICON_SRCS = new Set<string>()
 
 interface AssetIconProps {
   src: string | null
@@ -29,7 +131,7 @@ interface AssetIconProps {
 
 function AssetIcon({ src, size, objectFit = 'contain', fallback }: AssetIconProps) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null)
-  const showFallback = !src || failedSrc === src
+  const showFallback = !src || FAILED_ICON_SRCS.has(src) || failedSrc === src
   return (
     <Box
       component="span"
@@ -62,7 +164,10 @@ function AssetIcon({ src, size, objectFit = 'contain', fallback }: AssetIconProp
             pointerEvents: 'none',
             userSelect: 'none',
           }}
-          onError={() => setFailedSrc(src)}
+          onError={() => {
+            FAILED_ICON_SRCS.add(src)
+            setFailedSrc(src)
+          }}
         />
       )}
     </Box>

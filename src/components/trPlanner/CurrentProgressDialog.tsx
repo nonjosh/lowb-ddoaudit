@@ -111,7 +111,7 @@ function CurrentProgressDialogForm({
       if (seen.has(entry.featId)) continue
       seen.add(entry.featId)
       const def = featMap.get(entry.featId)
-      if (def) list.push(def)
+      if (def && (def.tier ?? 'heroic') === 'heroic') list.push(def)
     }
     return list
   }, [config.requiredFeats, featMap])

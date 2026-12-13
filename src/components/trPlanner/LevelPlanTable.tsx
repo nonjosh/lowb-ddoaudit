@@ -15,6 +15,8 @@ import {
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline'
 import ContentCopyIcon from '@mui/icons-material/ContentCopy'
 import DragIndicatorIcon from '@mui/icons-material/DragIndicator'
+import ExpandLessIcon from '@mui/icons-material/ExpandLess'
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import LockIcon from '@mui/icons-material/Lock'
 import LockOpenIcon from '@mui/icons-material/LockOpen'
 import ShareIcon from '@mui/icons-material/Share'
@@ -28,6 +30,7 @@ import {
   Box,
   Button,
   Chip,
+  Collapse,
   Divider,
   FormControl,
   IconButton,
@@ -54,6 +57,7 @@ import {
   ABILITY_IDS,
   ABILITY_LABELS,
   CLASS_MAP,
+  EPIC_LEVEL_UP_MILESTONES,
   LEVEL_UP_MILESTONES,
   RACE_MAP,
   SKILL_MAP,
@@ -72,6 +76,7 @@ import {
   buildTimelineSegments,
   formatHalfRanks,
   formatLevelRange,
+  getFeatRequiredAbilityIds,
   getSortedSkillIds,
   isRangeFullyCollapsed,
   mergeLevelRanges,
@@ -84,6 +89,7 @@ import {
 } from '@/domains/trPlanner/skillSolver'
 import type {
   AbilityId,
+  AnyLevelUpMilestone,
   AssignedFeat,
   ClassId,
   DdoFeatDef,
@@ -99,12 +105,10 @@ import type {
 import FeatTooltip from './FeatTooltip'
 import {
   AbilityIcon,
-  BONUS_FEAT_BG,
-  BONUS_FEAT_BORDER,
-  BONUS_FEAT_TEXT,
   ClassChip,
   FeatIcon,
   SkillIcon,
+  getFeatPoolStyle,
 } from './TrPlannerIcons'
 
 export interface SwapFeatRef {
@@ -305,9 +309,14 @@ function AbilityScoreCell({
   isBoundary?: boolean
 }) {
   const score = getAbilityScoreAtLevel(config, ab, level)
-  const isLevelUpPick =
-    (LEVEL_UP_MILESTONES as readonly number[]).includes(level) &&
-    config.levelUpAbilities[level as LevelUpMilestone] === ab
+  const isHeroicMilestone = (LEVEL_UP_MILESTONES as readonly number[]).includes(level)
+  const isEpicMilestone = (EPIC_LEVEL_UP_MILESTONES as readonly number[]).includes(level)
+  const pickedAb = isHeroicMilestone
+    ? config.levelUpAbilities[level as LevelUpMilestone]
+    : isEpicMilestone
+      ? (config.levelUpAbilities[level as AnyLevelUpMilestone] ?? config.levelUpAbilities[20])
+      : undefined
+  const isLevelUpPick = pickedAb === ab
   const mod = getAbilityModifier(score)
   return (
     <TableCell
@@ -362,6 +371,7 @@ interface FeatPillVisualProps {
 
 function FeatPillVisual({ feat, def, isPinned, compact = false, isOverlay = false }: FeatPillVisualProps) {
   const isGeneral = feat.pool === 'any'
+  const poolStyle = getFeatPoolStyle(feat.pool)
   return (
     <Box
       sx={{
@@ -376,21 +386,13 @@ function FeatPillVisual({ feat, def, isPinned, compact = false, isOverlay = fals
         userSelect: 'none',
         fontSize: compact ? '0.76rem' : '0.78rem',
         fontWeight: 700,
-        bgcolor: feat.isAlreadyTaken
-          ? isGeneral
-            ? 'secondary.dark'
-            : BONUS_FEAT_BG
-          : isGeneral
-            ? 'primary.main'
-            : BONUS_FEAT_BG,
-        color: feat.isAlreadyTaken
-          ? isGeneral
-            ? '#ffffff'
-            : BONUS_FEAT_TEXT
-          : isGeneral
-            ? 'primary.contrastText'
-            : BONUS_FEAT_TEXT,
-        border: feat.isAlreadyTaken ? '1px solid rgba(186, 104, 200, 0.7)' : '1px solid rgba(0, 0, 0, 0.22)',
+        bgcolor: feat.isAlreadyTaken && isGeneral ? 'secondary.dark' : poolStyle.bg,
+        color: feat.isAlreadyTaken && isGeneral ? '#ffffff' : poolStyle.text,
+        border: feat.isAlreadyTaken
+          ? '1px solid rgba(186, 104, 200, 0.7)'
+          : poolStyle.isHighTier
+            ? `1.5px solid ${poolStyle.border}`
+            : '1px solid rgba(0, 0, 0, 0.22)',
         boxShadow: isOverlay ? 6 : isPinned ? '0 0 0 2px #ffb300' : 0,
         whiteSpace: 'nowrap',
       }}
@@ -550,6 +552,8 @@ function DroppableFeatSlotBox({
     )
   }
 
+  const poolStyle = getFeatPoolStyle(slot.pool)
+
   return (
     <Tooltip
       disableHoverListener={isDraggingFeat || isDraggingClass}
@@ -570,9 +574,7 @@ function DroppableFeatSlotBox({
             ? 'success.main'
             : isUnavailable
               ? 'error.main'
-              : slot.pool === 'any'
-                ? 'rgba(144, 202, 249, 0.55)'
-                : BONUS_FEAT_BORDER,
+              : poolStyle.emptyBorder,
           bgcolor: isAvailable
             ? isOver
               ? 'rgba(76, 175, 80, 0.30)'
@@ -581,12 +583,14 @@ function DroppableFeatSlotBox({
               ? isOver
                 ? 'rgba(244, 67, 54, 0.28)'
                 : 'rgba(244, 67, 54, 0.12)'
-              : 'rgba(255, 255, 255, 0.03)',
+              : poolStyle.emptyBg,
           color: isAvailable
             ? 'success.light'
             : isUnavailable
               ? 'error.light'
-              : 'text.secondary',
+              : poolStyle.isHighTier
+                ? poolStyle.accent
+                : 'text.secondary',
           boxShadow:
             isOver && isAvailable
               ? '0 0 0 2px rgba(76, 175, 80, 0.55)'
@@ -769,6 +773,7 @@ export default function LevelPlanTable({
   const [copiedMd, setCopiedMd] = useState(false)
   const [copiedUrl, setCopiedUrl] = useState(false)
   const [showAbilities, setShowAbilities] = useState(false)
+  const [epicExpanded, setEpicExpanded] = useState(true)
   const [skillsLayout, setSkillsLayout] = useState<'columns' | 'rows'>('columns')
   const [hoveredCol, setHoveredCol] = useState<number | null>(null)
   const [collapsedRanges, setCollapsedRanges] = useState<LevelRange[]>([])
@@ -817,6 +822,20 @@ export default function LevelPlanTable({
     showFeatsColumn || result.rows.some((r) => r.feats.length > 0 || r.availableFeatSlots.length > 0)
 
   const featMap = useMemo(() => getAllFeatsMap(config.customFeats), [config.customFeats])
+  const featRequiredAbilities = useMemo(
+    () => getFeatRequiredAbilityIds(config, featMap),
+    [config, featMap],
+  )
+  const visibleHeroicAbilities: readonly AbilityId[] = useMemo(
+    () =>
+      showAbilities
+        ? ABILITY_IDS
+        : ABILITY_IDS.filter((ab) => ab === 'int' || featRequiredAbilities.includes(ab)),
+    [featRequiredAbilities, showAbilities],
+  )
+  const visibleEpicAbilities: readonly AbilityId[] = showAbilities
+    ? ABILITY_IDS
+    : featRequiredAbilities
   const pinnedReqIndices = useMemo(() => {
     const set = new Set<number>()
     config.requiredFeats.forEach((f, idx) => {
@@ -929,7 +948,14 @@ export default function LevelPlanTable({
       | undefined
     setHoveredStatus(null)
     if (data?.kind === 'feat' && data.feat && data.slot) {
-      const dropMap = evaluateAllFeatSlotDrops(data.feat, data.slot, result.rows, config, featMap)
+      const dropMap = evaluateAllFeatSlotDrops(
+        data.feat,
+        data.slot,
+        result.rows,
+        config,
+        featMap,
+        result.epicRows ?? [],
+      )
       const nextFeat = { feat: data.feat, slot: data.slot, dropMap }
       draggingFeatRef.current = nextFeat
       draggingClassRef.current = null
@@ -1342,8 +1368,6 @@ export default function LevelPlanTable({
                       [
                         [1, 5],
                         [1, 10],
-                        [6, 15],
-                        [11, 19],
                       ] as const
                     ).map(([s, e]) => {
                       const active = isRangeFullyCollapsed(collapsedRanges, s, e)
@@ -1482,7 +1506,13 @@ export default function LevelPlanTable({
               }}
               sx={VIEW_TOGGLE_BTN_SX}
             >
-              <Tooltip title={showAbilities ? 'Collapse to INT only' : 'Show all 6 ability scores (STR–CHA)'}>
+              <Tooltip
+                title={
+                  showAbilities
+                    ? 'Show only INT & feat-required stats'
+                    : 'Show all 6 ability scores (STR–CHA)'
+                }
+              >
                 <Stack component="span" direction="row" alignItems="center" gap={0.5}>
                   <TuneIcon sx={{ fontSize: 15 }} />
                   <span>6 Stats</span>
@@ -1590,34 +1620,20 @@ export default function LevelPlanTable({
                 <TableCell align="center" sx={{ fontWeight: 700, width: 56, whiteSpace: 'nowrap' }}>
                   BAB
                 </TableCell>
-                {showAbilities ? (
-                  ABILITY_IDS.map((ab) => (
-                    <TableCell
-                      key={ab}
-                      align="center"
-                      sx={{ fontWeight: 700, width: 66, px: 0.5, py: 0.65, whiteSpace: 'nowrap' }}
-                    >
-                      <Stack direction="column" alignItems="center" justifyContent="center" gap={0.25}>
-                        <AbilityIcon abilityId={ab} size={18} />
-                        <Typography component="span" sx={{ fontSize: '0.68rem', fontWeight: 700, lineHeight: 1.1 }}>
-                          {ABILITY_LABELS[ab]}
-                        </Typography>
-                      </Stack>
-                    </TableCell>
-                  ))
-                ) : (
+                {visibleHeroicAbilities.map((ab) => (
                   <TableCell
+                    key={ab}
                     align="center"
-                    sx={{ fontWeight: 700, width: 72, px: 0.5, py: 0.65, whiteSpace: 'nowrap' }}
+                    sx={{ fontWeight: 700, width: 66, px: 0.5, py: 0.65, whiteSpace: 'nowrap' }}
                   >
                     <Stack direction="column" alignItems="center" justifyContent="center" gap={0.25}>
-                      <AbilityIcon abilityId="int" size={18} />
+                      <AbilityIcon abilityId={ab} size={18} />
                       <Typography component="span" sx={{ fontSize: '0.68rem', fontWeight: 700, lineHeight: 1.1 }}>
-                        INT
+                        {ABILITY_LABELS[ab]}
                       </Typography>
                     </Stack>
                   </TableCell>
-                )}
+                ))}
                 <TableCell align="center" sx={{ fontWeight: 700, width: 52, whiteSpace: 'nowrap' }}>
                   Pts
                 </TableCell>
@@ -1652,7 +1668,7 @@ export default function LevelPlanTable({
                 if (seg.kind === 'collapsed') {
                   const totalCols =
                     3 +
-                    (showAbilities ? ABILITY_IDS.length : 1) +
+                    visibleHeroicAbilities.length +
                     1 +
                     skillIds.length +
                     (showSpare ? 1 : 0) +
@@ -1797,25 +1813,19 @@ export default function LevelPlanTable({
                     <TableCell align="center" sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
                       +{row.bab}
                     </TableCell>
-                    {showAbilities ? (
-                      ABILITY_IDS.map((ab) => (
-                        <AbilityScoreCell key={ab} config={config} ab={ab} level={row.level} />
-                      ))
-                    ) : (
-                      <TableCell align="center" sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
-                        {row.effectiveInt} ({row.intMod >= 0 ? `+${row.intMod}` : row.intMod})
-                      </TableCell>
-                    )}
+                    {visibleHeroicAbilities.map((ab) => (
+                      <AbilityScoreCell key={ab} config={config} ab={ab} level={row.level} />
+                    ))}
                     <TableCell
                       align="center"
                       sx={{
                         fontWeight: 600,
                         whiteSpace: 'nowrap',
                         fontVariantNumeric: 'tabular-nums',
-                        ...(isCompleted ? { color: 'text.disabled' } : {}),
+                        ...(isCompleted ? { color: 'text.secondary' } : {}),
                       }}
                     >
-                      {isCompleted ? '—' : row.skillPointsGranted}
+                      {row.skillPointsGranted}
                     </TableCell>
 
                     {skillIds.map((sid) => {
@@ -2272,7 +2282,7 @@ export default function LevelPlanTable({
               </TableRow>
 
               {/* Ability Score Rows */}
-              {(showAbilities ? ABILITY_IDS : (['int'] as const)).map((ab) => (
+              {visibleHeroicAbilities.map((ab) => (
                 <TableRow key={ab} hover>
                   <TableCell sx={{ ...STICKY_LABEL_CELL_SX, fontWeight: 700 }}>
                     <Stack direction="row" alignItems="center" gap={0.75}>
@@ -2303,43 +2313,17 @@ export default function LevelPlanTable({
                     const row = seg.row
                     const isCompleted = Boolean(row.isCompleted && currentProgress)
                     const isBoundary = Boolean(currentProgress && row.level === currentProgress.currentLevel)
-                    if (showAbilities) {
-                      return (
-                        <AbilityScoreCell
-                          key={row.level}
-                          config={config}
-                          ab={ab}
-                          level={row.level}
-                          isLv20Col={row.level === 20}
-                          isCompleted={isCompleted}
-                          isBoundary={isBoundary}
-                          compact
-                        />
-                      )
-                    }
                     return (
-                      <TableCell
+                      <AbilityScoreCell
                         key={row.level}
-                        align="center"
-                        sx={{
-                          px: 0.35,
-                          fontSize: '0.78rem',
-                          whiteSpace: 'nowrap',
-                          fontVariantNumeric: 'tabular-nums',
-                          ...(isCompleted
-                            ? {
-                                bgcolor: 'rgba(156, 39, 176, 0.06)',
-                                ...(isBoundary
-                                  ? { borderRight: '2px solid rgba(186, 104, 200, 0.45)' }
-                                  : {}),
-                              }
-                            : row.level === 20
-                              ? LV20_COL_SX
-                              : {}),
-                        }}
-                      >
-                        {row.effectiveInt} ({row.intMod >= 0 ? `+${row.intMod}` : row.intMod})
-                      </TableCell>
+                        config={config}
+                        ab={ab}
+                        level={row.level}
+                        isLv20Col={row.level === 20}
+                        isCompleted={isCompleted}
+                        isBoundary={isBoundary}
+                        compact
+                      />
                     )
                   })}
                 </TableRow>
@@ -2381,7 +2365,7 @@ export default function LevelPlanTable({
                         fontVariantNumeric: 'tabular-nums',
                         ...(isCompleted
                           ? {
-                              color: 'text.disabled',
+                              color: 'text.secondary',
                               bgcolor: 'rgba(156, 39, 176, 0.06)',
                               ...(isBoundary
                                 ? { borderRight: '2px solid rgba(186, 104, 200, 0.45)' }
@@ -2392,7 +2376,7 @@ export default function LevelPlanTable({
                             : {}),
                       }}
                     >
-                      {isCompleted ? '—' : row.skillPointsGranted}
+                      {row.skillPointsGranted}
                     </TableCell>
                   )
                 })}
@@ -2539,6 +2523,133 @@ export default function LevelPlanTable({
           )}
         </TableContainer>
       </Paper>
+
+      {/* Epic & Legendary Feats (Lv 21–36) */}
+      {result.epicRows && result.epicRows.length > 0 && (() => {
+        const epicAssignedCount = result.epicRows.reduce((acc, r) => acc + r.feats.length, 0)
+        return (
+          <Paper sx={{ p: 2 }}>
+            <Stack
+              direction="row"
+              useFlexGap
+              flexWrap="wrap"
+              alignItems="center"
+              justifyContent="space-between"
+              gap={1}
+              onClick={() => setEpicExpanded((prev) => !prev)}
+              sx={{ cursor: 'pointer', userSelect: 'none' }}
+            >
+              <Box>
+                <Typography variant="subtitle1" fontWeight="bold">
+                  Epic &amp; Legendary Feats (Lv 21–36)
+                </Typography>
+                <Typography variant="caption" color="text.secondary">
+                  6 Epic (21, 24, 27, 30, 33, 36) · 5 Epic Destiny (22, 25, 28, 31, 34) · 1 Legendary (30). Drag feats between slots.
+                </Typography>
+              </Box>
+              <Stack direction="row" alignItems="center" gap={0.75}>
+                <Chip
+                  size="small"
+                  variant="outlined"
+                  label={`${epicAssignedCount} / 12 feats`}
+                  sx={{ height: 24, fontSize: '0.72rem', fontVariantNumeric: 'tabular-nums' }}
+                />
+                <IconButton
+                  size="small"
+                  aria-label={
+                    epicExpanded ? 'Collapse Epic and Legendary Feats' : 'Expand Epic and Legendary Feats'
+                  }
+                  aria-expanded={epicExpanded}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    setEpicExpanded((prev) => !prev)
+                  }}
+                >
+                  {epicExpanded ? <ExpandLessIcon fontSize="small" /> : <ExpandMoreIcon fontSize="small" />}
+                </IconButton>
+              </Stack>
+            </Stack>
+
+            <Collapse in={epicExpanded} unmountOnExit>
+              <TableContainer sx={{ mt: 1.5 }}>
+                <Table size="small" aria-label="Epic and Legendary feat progression (Lv 21-36)">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell sx={{ fontWeight: 700, width: 64 }}>Lv</TableCell>
+                      <TableCell sx={{ fontWeight: 700, width: 68 }}>BAB</TableCell>
+                      {visibleEpicAbilities.map((ab) => (
+                        <TableCell
+                          key={`epic-ab-hdr-${ab}`}
+                          align="center"
+                          sx={{ fontWeight: 700, width: 66, px: 0.5, py: 0.65, whiteSpace: 'nowrap' }}
+                        >
+                          <Stack direction="column" alignItems="center" justifyContent="center" gap={0.25}>
+                            <AbilityIcon abilityId={ab} size={18} />
+                            <Typography component="span" sx={{ fontSize: '0.68rem', fontWeight: 700, lineHeight: 1.1 }}>
+                              {ABILITY_LABELS[ab]}
+                            </Typography>
+                          </Stack>
+                        </TableCell>
+                      ))}
+                      <TableCell sx={{ fontWeight: 700, minWidth: 260 }}>Feats</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {result.epicRows.map((eRow) => (
+                      <TableRow key={eRow.level} hover>
+                        <TableCell sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
+                          {eRow.level}
+                        </TableCell>
+                        <TableCell sx={{ fontVariantNumeric: 'tabular-nums', color: 'text.secondary' }}>
+                          +{eRow.bab}
+                        </TableCell>
+                        {visibleEpicAbilities.map((ab) => (
+                          <AbilityScoreCell
+                            key={`epic-ab-${eRow.level}-${ab}`}
+                            config={config}
+                            ab={ab}
+                            level={eRow.level}
+                            compact
+                          />
+                        ))}
+                        <TableCell>
+                          {eRow.availableFeatSlots.length === 0 ? (
+                            <Typography variant="caption" color="text.disabled">
+                              —
+                            </Typography>
+                          ) : (
+                            <Stack direction="row" useFlexGap flexWrap="wrap" alignItems="center" gap={0.75}>
+                              {eRow.availableFeatSlots.map((slot) => {
+                                const assigned = eRow.feats.find((f) => f.slotIndex === slot.slotIndex)
+                                const dropEval = draggingFeat
+                                  ? draggingFeat.dropMap.get(`${slot.level}:${slot.slotIndex}`)
+                                  : undefined
+                                return (
+                                  <DroppableFeatSlotBox
+                                    key={`epic-slot-${slot.level}-${slot.slotIndex}`}
+                                    slot={slot}
+                                    assignedFeat={assigned}
+                                    assignedDef={assigned ? featMap.get(assigned.featId) : undefined}
+                                    featMap={featMap}
+                                    isPinned={assigned ? isAssignedFeatPinned(assigned) : false}
+                                    isDraggingFeat={Boolean(draggingFeat)}
+                                    isDraggingClass={Boolean(draggingClass)}
+                                    dropEval={dropEval ?? null}
+                                  />
+                                )
+                              })}
+                            </Stack>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            </Collapse>
+          </Paper>
+        )
+      })()}
       </Stack>
 
       <DragOverlay dropAnimation={null}>

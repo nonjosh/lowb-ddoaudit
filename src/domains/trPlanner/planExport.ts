@@ -8,8 +8,11 @@ import {
   getAbilityScoreAtLevel,
   isClassSkill,
 } from './ddoData'
+import { getAllFeatsMap } from './featData'
 import type {
+  AbilityId,
   ClassId,
+  DdoFeatDef,
   LevelAllocationRow,
   SkillId,
   TrPlanResult,
@@ -135,8 +138,32 @@ export function getSortedSkillIds(
     })
 }
 
+export function getFeatRequiredAbilityIds(
+  config: TrPlannerConfig,
+  featMap: Map<string, DdoFeatDef>,
+): AbilityId[] {
+  const req = new Set<AbilityId>()
+  for (const entry of config.requiredFeats) {
+    const def = featMap.get(entry.featId)
+    if (def?.minAbilities) {
+      for (const ab of Object.keys(def.minAbilities) as AbilityId[]) {
+        if (def.minAbilities[ab] !== undefined) req.add(ab)
+      }
+    }
+  }
+  for (const fid of config.currentProgress?.takenFeatIds ?? []) {
+    const def = featMap.get(fid)
+    if (def?.minAbilities) {
+      for (const ab of Object.keys(def.minAbilities) as AbilityId[]) {
+        if (def.minAbilities[ab] !== undefined) req.add(ab)
+      }
+    }
+  }
+  return ABILITY_IDS.filter((ab) => req.has(ab))
+}
+
 function escapeMdCell(text: string): string {
-  return text.replace(/\|/g, '\\|').replace(/[\r\n]+/g, ' ')
+  return text.replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/[\r\n]+/g, ' ')
 }
 
 export function buildMarkdownExport(
@@ -167,7 +194,13 @@ export function buildMarkdownExport(
   lines.push('')
 
   const hasFeats = result.rows.some((r) => r.feats.length > 0)
-  const abilityHeaders = showAbilities ? ABILITY_IDS.map((ab) => ABILITY_LABELS[ab]) : ['INT']
+  const featMap = getAllFeatsMap(config.customFeats)
+  const featReqAbilities = getFeatRequiredAbilityIds(config, featMap)
+  const visibleHeroicAbilities: readonly AbilityId[] = showAbilities
+    ? ABILITY_IDS
+    : ABILITY_IDS.filter((ab) => ab === 'int' || featReqAbilities.includes(ab))
+  const visibleEpicAbilities: readonly AbilityId[] = showAbilities ? ABILITY_IDS : featReqAbilities
+  const abilityHeaders = visibleHeroicAbilities.map((ab) => ABILITY_LABELS[ab])
   const headers = [
     'Lv',
     'Class',
@@ -186,13 +219,11 @@ export function buildMarkdownExport(
     const isCompleted = Boolean(row.isCompleted && cp)
     const isBoundary = Boolean(cp && row.level === cp.currentLevel)
     const cls = `${CLASS_MAP[row.classId].shortName} ${row.classLevel}`
-    const abilityCells = showAbilities
-      ? ABILITY_IDS.map((ab) => {
-          const score = getAbilityScoreAtLevel(config, ab, row.level)
-          const mod = getAbilityModifier(score)
-          return `${score} (${mod >= 0 ? '+' : ''}${mod})`
-        })
-      : [`${row.effectiveInt} (${row.intMod >= 0 ? '+' : ''}${row.intMod})`]
+    const abilityCells = visibleHeroicAbilities.map((ab) => {
+      const score = getAbilityScoreAtLevel(config, ab, row.level)
+      const mod = getAbilityModifier(score)
+      return `${score} (${mod >= 0 ? '+' : ''}${mod})`
+    })
     const skillCells = skills.map((s) => {
       const sp = row.skillSpends[s]
       if (isCompleted) {
@@ -210,7 +241,7 @@ export function buildMarkdownExport(
       cls,
       `+${row.bab}`,
       ...abilityCells,
-      isCompleted ? '—' : String(row.skillPointsGranted),
+      String(row.skillPointsGranted),
       ...skillCells,
       ...(result.totalSparePoints > 0 ? [isCompleted ? '—' : String(row.sparePoints)] : []),
       ...(hasFeats
@@ -223,5 +254,30 @@ export function buildMarkdownExport(
     ]
     lines.push(`| ${cols.join(' | ')} |`)
   }
+
+  if (result.epicRows && result.epicRows.some((r) => r.feats.length > 0)) {
+    lines.push('')
+    lines.push('#### Epic & Legendary Feats (Lv 21–36)')
+    lines.push('')
+    const epicHeaders = [
+      'Lv',
+      'BAB',
+      ...visibleEpicAbilities.map((ab) => ABILITY_LABELS[ab]),
+      'Feats',
+    ]
+    lines.push(`| ${epicHeaders.join(' | ')} |`)
+    lines.push(`| ${epicHeaders.map(() => '---').join(' | ')} |`)
+    for (const row of result.epicRows) {
+      const epicAbilityCells = visibleEpicAbilities.map((ab) => {
+        const score = getAbilityScoreAtLevel(config, ab, row.level)
+        const mod = getAbilityModifier(score)
+        return `${score} (${mod >= 0 ? '+' : ''}${mod})`
+      })
+      const featsCol =
+        row.feats.map((f) => escapeMdCell(`${f.featName} (${f.sourceLabel})`)).join(', ') || '—'
+      lines.push(`| ${[String(row.level), `+${row.bab}`, ...epicAbilityCells, featsCol].join(' | ')} |`)
+    }
+  }
+
   return lines.join('\n')
 }

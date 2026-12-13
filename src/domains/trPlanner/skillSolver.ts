@@ -1,11 +1,14 @@
 import {
   CLASS_MAP,
+  EPIC_LEVEL_UP_MILESTONES,
+  EPIC_TIMELINE_LEVELS,
   RACE_MAP,
   SKILL_MAP,
   buildLockedPrefixFromProgress,
   getAbilityModifier,
   getAbilityScoreAtLevel,
   getBabFromClassCounts,
+  getEpicBabBonus,
   getMaxEffectiveRankForSplit,
   getMaxHalfRanksAtLevel,
   getSkillPointsAtLevel,
@@ -13,10 +16,12 @@ import {
   isTrapCapableClass,
   validateConfig,
 } from './ddoData'
-import { getFeatSlotsForSequence } from './featSolver'
+import { getFeatSlotsForSequence, isEpicPlanningActive } from './featSolver'
 import { SkillAllocationEngine } from './skillAllocator'
 import type {
   ClassId,
+  EpicLevelFeatRow,
+  EpicLevelUpMilestone,
   FeatAssignmentResult,
   LevelAllocationRow,
   LevelSkillSpend,
@@ -515,7 +520,7 @@ export function allocateSkillsForSequence(
       bab,
       effectiveInt,
       intMod,
-      skillPointsGranted: pts[lv],
+      skillPointsGranted: lv < startLvIdx ? getSkillPointsAtLevel(config, clsId, lv + 1) : pts[lv],
       skillSpends,
       sparePoints: rem[lv],
       feats: levelFeats,
@@ -1112,16 +1117,38 @@ export function optimizeTrPlan(
   for (const c of best.seq) {
     finalCounts[c] = (finalCounts[c] ?? 0) + 1
   }
+  const finalBab = getBabFromClassCounts(finalCounts)
+
+  let epicRows: EpicLevelFeatRow[] | undefined
+  if (isEpicPlanningActive(config)) {
+    const epicFeatAssignment = best.featAssignment ?? (featEvaluator ? featEvaluator(best.seq, config) : undefined)
+    const epicSlots = epicFeatAssignment?.slots ?? getFeatSlotsForSequence(best.seq, config).slots
+    const epicAssignments = epicFeatAssignment?.assignments ?? []
+    epicRows = EPIC_TIMELINE_LEVELS.map((lv) => {
+      const isAbilityLv = (EPIC_LEVEL_UP_MILESTONES as readonly number[]).includes(lv)
+      const abilityIncrease = isAbilityLv
+        ? (config.levelUpAbilities[lv as EpicLevelUpMilestone] ?? config.levelUpAbilities[20])
+        : undefined
+      return {
+        level: lv,
+        bab: finalBab + getEpicBabBonus(lv),
+        ...(abilityIncrease ? { abilityIncrease } : {}),
+        feats: epicAssignments.filter((f) => f.level === lv),
+        availableFeatSlots: epicSlots.filter((sl) => sl.level === lv),
+      }
+    })
+  }
 
   return {
     feasible: true,
     sequence: best.seq,
     rows: best.alloc.rows,
+    ...(epicRows ? { epicRows } : {}),
     summaries: best.alloc.summaries,
     totalPointsGranted: best.alloc.totalPointsGranted,
     totalEffectiveRanks: best.alloc.totalEffectiveRanks,
     totalSparePoints: best.alloc.totalSparePoints,
-    finalBab: getBabFromClassCounts(finalCounts),
+    finalBab,
     featAssignment: best.featAssignment,
     solverMode,
     evaluatedCandidates,

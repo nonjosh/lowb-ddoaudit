@@ -383,7 +383,7 @@ export default function TrPlanner() {
       <Box
         sx={{
           display: 'grid',
-          gridTemplateColumns: { xs: '1fr', lg: '1fr 1fr' },
+          gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 1.25fr) minmax(0, 1fr)' },
           gap: 2,
           mb: 2,
           alignItems: 'stretch',

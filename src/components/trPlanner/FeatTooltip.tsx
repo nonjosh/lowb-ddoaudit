@@ -13,6 +13,9 @@ const POOL_LABELS: Record<FeatPoolId, string> = {
   alchemist: 'Alchemist',
   monk: 'Monk',
   arcane_trickster: 'Arcane Trickster',
+  epic_general: 'Epic',
+  epic_destiny: 'Epic Destiny',
+  legendary: 'Legendary',
 }
 
 interface FeatTooltipProps {
@@ -24,25 +27,20 @@ interface FeatTooltipProps {
   children: ReactElement
 }
 
-export default function FeatTooltip({
-  feat,
-  featMap,
-  assignmentNote,
-  disabled = false,
-  placement = 'top',
-  children,
-}: FeatTooltipProps) {
-  if (!feat || disabled) {
-    return children
-  }
+interface FeatTooltipContentProps {
+  feat: DdoFeatDef
+  featMap: Map<string, DdoFeatDef>
+  assignmentNote?: string
+}
 
+function FeatTooltipContent({ feat, featMap, assignmentNote }: FeatTooltipContentProps) {
   const prereqs = getFeatPrereqLines(feat, featMap)
   const antiPrereqs = getFeatAntiPrereqLines(feat)
   const bonusPools = feat.bonusPools?.map((p) => POOL_LABELS[p]).join(', ')
   const hasRequirementsOrLimits =
     prereqs.length > 0 || antiPrereqs.length > 0 || Boolean(bonusPools) || Boolean(feat.repeatable)
 
-  const content = (
+  return (
     <Stack spacing={0.85} sx={{ p: 0.25 }}>
       {/* Header */}
       <Stack direction="row" alignItems="center" gap={0.85}>
@@ -157,18 +155,31 @@ export default function FeatTooltip({
           Description
         </Typography>
         <Typography variant="caption" sx={{ display: 'block', color: 'text.primary', lineHeight: 1.4, mt: 0.2 }}>
-          {feat.effect || 'Custom heroic feat.'}
+          {feat.effect || 'Custom feat.'}
         </Typography>
       </Box>
     </Stack>
   )
+}
+
+export default function FeatTooltip({
+  feat,
+  featMap,
+  assignmentNote,
+  disabled = false,
+  placement = 'top',
+  children,
+}: FeatTooltipProps) {
+  if (!feat || disabled) {
+    return children
+  }
 
   return (
     <Tooltip
       arrow
       enterDelay={200}
       placement={placement}
-      title={content}
+      title={<FeatTooltipContent feat={feat} featMap={featMap} assignmentNote={assignmentNote} />}
       slotProps={{
         tooltip: {
           sx: {

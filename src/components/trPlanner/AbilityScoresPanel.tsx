@@ -16,6 +16,7 @@ import { useState } from 'react'
 import {
   ABILITY_IDS,
   ABILITY_LABELS,
+  EPIC_LEVEL_UP_MILESTONES,
   LEVEL_UP_MILESTONES,
   getAbilityModifier,
   getAbilityScoreAtLevel,
@@ -23,7 +24,7 @@ import {
 } from '@/domains/trPlanner/ddoData'
 import type {
   AbilityId,
-  LevelUpMilestone,
+  AnyLevelUpMilestone,
   TrPlannerConfig,
 } from '@/domains/trPlanner/types'
 
@@ -41,9 +42,14 @@ export default function AbilityScoresPanel({
   highlightedAbilities,
 }: AbilityScoresPanelProps) {
   const [abilityDrafts, setAbilityDrafts] = useState<Partial<Record<AbilityId, string>>>({})
+  const previewLevel = 36
 
-  const allLevelUpsSame = LEVEL_UP_MILESTONES.every(
-    (m) => config.levelUpAbilities[m] === config.levelUpAbilities[4],
+  const activeMilestones: readonly AnyLevelUpMilestone[] = [
+    ...LEVEL_UP_MILESTONES,
+    ...EPIC_LEVEL_UP_MILESTONES,
+  ]
+  const allLevelUpsSame = activeMilestones.every(
+    (m) => (config.levelUpAbilities[m] ?? config.levelUpAbilities[20]) === config.levelUpAbilities[4],
   )
   const uniformLevelUpValue: AbilityId | 'custom' = allLevelUpsSame
     ? config.levelUpAbilities[4]
@@ -93,7 +99,7 @@ export default function AbilityScoresPanel({
     onChange({ ...config, levelUpAbilities: makeUniformLevelUps(val) })
   }
 
-  const handleSingleLevelUp = (milestone: LevelUpMilestone, ability: AbilityId) => {
+  const handleSingleLevelUp = (milestone: AnyLevelUpMilestone, ability: AbilityId) => {
     onChange({
       ...config,
       levelUpAbilities: { ...config.levelUpAbilities, [milestone]: ability },
@@ -126,208 +132,242 @@ export default function AbilityScoresPanel({
         </Typography>
       </Stack>
       <Typography variant="caption" color="text.secondary" sx={{ mb: 1.5, display: 'block' }}>
-        Base stats, ability tomes (+0 to +8), and Lv 4–20 +1 increases.
+        Base stats, ability tomes (+0 to +8), and Lv 4–{previewLevel} +1 increases.
       </Typography>
 
-      {/* Column Headers for Vertical 6-Ability List */}
+      {/* Side-by-side: 6 Ability Scores (left) + Vertical Level-Up Stat Increases (right) */}
       <Stack
-        direction="row"
-        alignItems="center"
-        gap={1}
-        sx={{ px: 1, pb: 0.5 }}
+        direction={{ xs: 'column', sm: 'row' }}
+        spacing={1.5}
+        alignItems="stretch"
+        sx={{ flex: 1 }}
       >
-        <Typography variant="caption" color="text.secondary" fontWeight={700} sx={{ flex: 1 }}>
-          Ability
-        </Typography>
-        <Typography variant="caption" color="text.secondary" fontWeight={700} align="center" sx={{ width: 76 }}>
-          Base
-        </Typography>
-        <Typography variant="caption" color="text.secondary" fontWeight={700} align="center" sx={{ width: 84 }}>
-          Tome
-        </Typography>
-        <Typography variant="caption" color="text.secondary" fontWeight={700} align="right" sx={{ width: 74 }}>
-          Lv 20
-        </Typography>
-      </Stack>
+        {/* Left Pane: 6 Vertical Ability Rows */}
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Stack direction="row" alignItems="center" gap={0.75} sx={{ px: 1, pb: 0.5 }}>
+            <Typography variant="caption" color="text.secondary" fontWeight={700} sx={{ flex: 1 }}>
+              Ability
+            </Typography>
+            <Typography variant="caption" color="text.secondary" fontWeight={700} align="center" sx={{ width: 64 }}>
+              Base
+            </Typography>
+            <Typography variant="caption" color="text.secondary" fontWeight={700} align="center" sx={{ width: 72 }}>
+              Tome
+            </Typography>
+            <Typography variant="caption" color="text.secondary" fontWeight={700} align="right" sx={{ width: 66 }}>
+              Lv {previewLevel}
+            </Typography>
+          </Stack>
 
-      {/* 6 Vertical Ability Rows */}
-      <Stack spacing={0.65}>
-        {ABILITY_IDS.map((ab) => {
-          const isHighlighted = highlightedAbilities?.has(ab)
-          const isInt = ab === 'int'
-          const lv20Score = getAbilityScoreAtLevel(config, ab, 20)
-          const lv20Mod = getAbilityModifier(lv20Score)
-          return (
-            <Stack
-              key={ab}
-              direction="row"
-              alignItems="center"
-              gap={1}
-              sx={{
-                px: 1,
-                py: 0.55,
-                border: '1px solid',
-                borderColor: isHighlighted ? 'primary.main' : 'divider',
-                borderRadius: 1,
-                bgcolor: isHighlighted ? 'rgba(144, 202, 249, 0.06)' : 'rgba(255, 255, 255, 0.015)',
-              }}
-            >
-              <Stack direction="row" alignItems="center" gap={0.75} sx={{ flex: 1, minWidth: 0 }}>
-                <AbilityIcon abilityId={ab} size={22} />
-                <Typography
-                  variant="body2"
-                  fontWeight={700}
-                  color={isHighlighted ? 'primary.light' : 'text.primary'}
-                  sx={{ width: 34 }}
-                >
-                  {ABILITY_LABELS[ab]}
-                </Typography>
-                {isInt && (
-                  <Chip
-                    size="small"
-                    variant="outlined"
-                    label="Skill Pts"
-                    sx={{ height: 18, fontSize: '0.64rem', '& .MuiChip-label': { px: 0.65 } }}
-                  />
-                )}
-                {isHighlighted && (
-                  <Chip
-                    size="small"
-                    color="primary"
-                    variant="outlined"
-                    label="Feat Req"
-                    sx={{ height: 18, fontSize: '0.64rem', '& .MuiChip-label': { px: 0.65 } }}
-                  />
-                )}
-              </Stack>
-
-              <TextField
-                size="small"
-                type="number"
-                value={abilityDrafts[ab] ?? String(config.startingAbilities[ab])}
-                onChange={(e) => handleAbilityInputChange(ab, e.target.value)}
-                onBlur={() => handleAbilityInputBlur(ab)}
-                slotProps={{
-                  htmlInput: {
-                    min: 6,
-                    max: 24,
-                    'aria-label': `${ABILITY_LABELS[ab]} base score`,
-                    style: { textAlign: 'center', paddingTop: 4, paddingBottom: 4, fontSize: '0.84rem' },
-                  },
-                }}
-                sx={{ width: 76, flexShrink: 0 }}
-              />
-
-              <FormControl size="small" sx={{ width: 84, flexShrink: 0 }}>
-                <Select
-                  inputProps={{ 'aria-label': `${ABILITY_LABELS[ab]} tome` }}
-                  value={config.abilityTomes[ab]}
-                  onChange={(e) => handleTomeChange(ab, Number(e.target.value))}
+          <Stack spacing={0.65}>
+            {ABILITY_IDS.map((ab) => {
+              const isHighlighted = highlightedAbilities?.has(ab)
+              const previewScore = getAbilityScoreAtLevel(config, ab, previewLevel)
+              const previewMod = getAbilityModifier(previewScore)
+              return (
+                <Stack
+                  key={ab}
+                  direction="row"
+                  alignItems="center"
+                  gap={0.75}
                   sx={{
-                    fontSize: '0.84rem',
-                    '& .MuiSelect-select': { py: 0.5 },
+                    px: 1,
+                    py: 0.55,
+                    border: '1px solid',
+                    borderColor: isHighlighted ? 'primary.main' : 'divider',
+                    borderRadius: 1,
+                    bgcolor: isHighlighted ? 'rgba(144, 202, 249, 0.06)' : 'rgba(255, 255, 255, 0.015)',
                   }}
                 >
-                  {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((t) => (
-                    <MenuItem key={t} value={t}>
-                      +{t}
-                    </MenuItem>
-                  ))}
-                </Select>
-              </FormControl>
-
-              <Typography
-                variant="body2"
-                fontWeight={600}
-                color={isHighlighted ? 'primary.light' : 'text.secondary'}
-                align="right"
-                sx={{ width: 74, flexShrink: 0, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}
-              >
-                {lv20Score} ({lv20Mod >= 0 ? `+${lv20Mod}` : lv20Mod})
-              </Typography>
-            </Stack>
-          )
-        })}
-      </Stack>
-
-      <Divider sx={{ my: 1.5 }} />
-
-      {/* Level-Up Stat Increases (Lv 4, 8, 12, 16, 20) */}
-      <Box>
-        <Stack
-          direction="row"
-          useFlexGap
-          flexWrap="wrap"
-          alignItems="center"
-          justifyContent="space-between"
-          gap={1}
-          sx={{ mb: 1 }}
-        >
-          <Typography variant="caption" color="text.secondary" fontWeight={700}>
-            Level-Up Stat Increases (+1)
-          </Typography>
-          <FormControl size="small" sx={{ minWidth: 132 }}>
-            <InputLabel id="tr-levelup-stat-label">Set All</InputLabel>
-            <Select
-              labelId="tr-levelup-stat-label"
-              label="Set All"
-              value={uniformLevelUpValue}
-              onChange={(e) => handleUniformLevelUp(e.target.value as AbilityId | 'custom')}
-              renderValue={(val) =>
-                val === 'custom' ? (
-                  'Custom'
-                ) : (
-                  <Stack direction="row" alignItems="center" gap={0.6}>
-                    <AbilityIcon abilityId={val} size={16} />
-                    <span>All {ABILITY_LABELS[val]}</span>
+                  <Stack
+                    direction="row"
+                    useFlexGap
+                    flexWrap="wrap"
+                    alignItems="center"
+                    gap={0.65}
+                    sx={{ flex: 1, minWidth: 0 }}
+                  >
+                    <AbilityIcon abilityId={ab} size={20} />
+                    <Typography
+                      variant="body2"
+                      fontWeight={700}
+                      color={isHighlighted ? 'primary.light' : 'text.primary'}
+                      sx={{ width: 32 }}
+                    >
+                      {ABILITY_LABELS[ab]}
+                    </Typography>
+                    {isHighlighted && (
+                      <Chip
+                        size="small"
+                        color="primary"
+                        variant="outlined"
+                        label="Feat Req"
+                        sx={{ height: 18, fontSize: '0.62rem', '& .MuiChip-label': { px: 0.55 } }}
+                      />
+                    )}
                   </Stack>
-                )
-              }
-              sx={{ fontSize: '0.8rem', '& .MuiSelect-select': { py: 0.5 } }}
-            >
-              {ABILITY_IDS.map((ab) => (
-                <MenuItem key={ab} value={ab}>
-                  <Stack direction="row" alignItems="center" gap={0.6}>
-                    <AbilityIcon abilityId={ab} size={16} />
-                    <span>All {ABILITY_LABELS[ab]}</span>
-                  </Stack>
-                </MenuItem>
-              ))}
-              {uniformLevelUpValue === 'custom' && <MenuItem value="custom">Custom</MenuItem>}
-            </Select>
-          </FormControl>
-        </Stack>
 
-        <Stack direction="row" useFlexGap flexWrap="wrap" alignItems="center" gap={0.85}>
-          {LEVEL_UP_MILESTONES.map((m) => (
-            <FormControl key={m} size="small" sx={{ minWidth: 92, flex: '1 1 88px' }}>
-              <InputLabel id={`lu-${m}-label`}>Lv {m}</InputLabel>
+                  <TextField
+                    size="small"
+                    type="number"
+                    value={abilityDrafts[ab] ?? String(config.startingAbilities[ab])}
+                    onChange={(e) => handleAbilityInputChange(ab, e.target.value)}
+                    onBlur={() => handleAbilityInputBlur(ab)}
+                    slotProps={{
+                      htmlInput: {
+                        min: 6,
+                        max: 24,
+                        'aria-label': `${ABILITY_LABELS[ab]} base score`,
+                        style: { textAlign: 'center', paddingTop: 4, paddingBottom: 4, fontSize: '0.82rem' },
+                      },
+                    }}
+                    sx={{ width: 64, flexShrink: 0 }}
+                  />
+
+                  <FormControl size="small" sx={{ width: 72, flexShrink: 0 }}>
+                    <Select
+                      inputProps={{ 'aria-label': `${ABILITY_LABELS[ab]} tome` }}
+                      value={config.abilityTomes[ab]}
+                      onChange={(e) => handleTomeChange(ab, Number(e.target.value))}
+                      sx={{
+                        fontSize: '0.82rem',
+                        '& .MuiSelect-select': { py: 0.5 },
+                      }}
+                    >
+                      {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((t) => (
+                        <MenuItem key={t} value={t}>
+                          +{t}
+                        </MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
+
+                  <Typography
+                    variant="body2"
+                    fontWeight={600}
+                    color={isHighlighted ? 'primary.light' : 'text.secondary'}
+                    align="right"
+                    sx={{ width: 66, flexShrink: 0, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', fontSize: '0.82rem' }}
+                  >
+                    {previewScore} ({previewMod >= 0 ? `+${previewMod}` : previewMod})
+                  </Typography>
+                </Stack>
+              )
+            })}
+          </Stack>
+        </Box>
+
+        <Divider orientation="vertical" flexItem sx={{ display: { xs: 'none', sm: 'block' } }} />
+        <Divider sx={{ display: { xs: 'block', sm: 'none' } }} />
+
+        {/* Right Pane: Vertical Level-Up Stat Increases (+1) */}
+        <Box sx={{ width: { xs: '100%', sm: 216 }, flexShrink: 0 }}>
+          <Stack spacing={0.85}>
+            <Typography variant="caption" color="text.secondary" fontWeight={700} sx={{ lineHeight: 1.2 }}>
+              Level-Up (+1)
+            </Typography>
+            <FormControl size="small" fullWidth>
+              <InputLabel id="tr-levelup-stat-label">Set All</InputLabel>
               <Select
-                labelId={`lu-${m}-label`}
-                label={`Lv ${m}`}
-                value={config.levelUpAbilities[m]}
-                onChange={(e) => handleSingleLevelUp(m, e.target.value as AbilityId)}
-                renderValue={(val) => (
-                  <Stack direction="row" alignItems="center" gap={0.55}>
-                    <AbilityIcon abilityId={val} size={16} />
-                    <span>{ABILITY_LABELS[val]}</span>
-                  </Stack>
-                )}
-                sx={{ fontSize: '0.8rem', '& .MuiSelect-select': { py: 0.55 } }}
+                labelId="tr-levelup-stat-label"
+                label="Set All"
+                value={uniformLevelUpValue}
+                onChange={(e) => handleUniformLevelUp(e.target.value as AbilityId | 'custom')}
+                renderValue={(val) =>
+                  val === 'custom' ? (
+                    'Custom'
+                  ) : (
+                    <Stack direction="row" alignItems="center" gap={0.55}>
+                      <AbilityIcon abilityId={val} size={16} />
+                      <span>All {ABILITY_LABELS[val]}</span>
+                    </Stack>
+                  )
+                }
+                sx={{ fontSize: '0.78rem', '& .MuiSelect-select': { py: 0.45 } }}
               >
                 {ABILITY_IDS.map((ab) => (
                   <MenuItem key={ab} value={ab}>
                     <Stack direction="row" alignItems="center" gap={0.55}>
                       <AbilityIcon abilityId={ab} size={16} />
-                      <span>{ABILITY_LABELS[ab]}</span>
+                      <span>All {ABILITY_LABELS[ab]}</span>
                     </Stack>
                   </MenuItem>
                 ))}
+                {uniformLevelUpValue === 'custom' && <MenuItem value="custom">Custom</MenuItem>}
               </Select>
             </FormControl>
-          ))}
-        </Stack>
-      </Box>
+
+            <Box
+              sx={{
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: 0.75,
+                alignItems: 'start',
+              }}
+            >
+              <Stack spacing={0.75}>
+                {LEVEL_UP_MILESTONES.map((m) => (
+                  <FormControl key={m} size="small" fullWidth>
+                    <InputLabel id={`lu-${m}-label`}>Lv {m}</InputLabel>
+                    <Select
+                      labelId={`lu-${m}-label`}
+                      label={`Lv ${m}`}
+                      value={config.levelUpAbilities[m]}
+                      onChange={(e) => handleSingleLevelUp(m, e.target.value as AbilityId)}
+                      renderValue={(val) => (
+                        <Stack direction="row" alignItems="center" gap={0.5}>
+                          <AbilityIcon abilityId={val} size={16} />
+                          <span>{ABILITY_LABELS[val]}</span>
+                        </Stack>
+                      )}
+                      sx={{ fontSize: '0.78rem', '& .MuiSelect-select': { py: 0.45 } }}
+                    >
+                      {ABILITY_IDS.map((ab) => (
+                        <MenuItem key={ab} value={ab}>
+                          <Stack direction="row" alignItems="center" gap={0.5}>
+                            <AbilityIcon abilityId={ab} size={16} />
+                            <span>{ABILITY_LABELS[ab]}</span>
+                          </Stack>
+                        </MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
+                ))}
+              </Stack>
+
+              <Stack spacing={0.75}>
+                {EPIC_LEVEL_UP_MILESTONES.map((m) => (
+                  <FormControl key={m} size="small" fullWidth>
+                    <InputLabel id={`lu-${m}-label`}>Lv {m}</InputLabel>
+                    <Select
+                      labelId={`lu-${m}-label`}
+                      label={`Lv ${m}`}
+                      value={config.levelUpAbilities[m] ?? config.levelUpAbilities[20]}
+                      onChange={(e) => handleSingleLevelUp(m, e.target.value as AbilityId)}
+                      renderValue={(val) => (
+                        <Stack direction="row" alignItems="center" gap={0.5}>
+                          <AbilityIcon abilityId={val} size={16} />
+                          <span>{ABILITY_LABELS[val]}</span>
+                        </Stack>
+                      )}
+                      sx={{ fontSize: '0.78rem', '& .MuiSelect-select': { py: 0.45 } }}
+                    >
+                      {ABILITY_IDS.map((ab) => (
+                        <MenuItem key={ab} value={ab}>
+                          <Stack direction="row" alignItems="center" gap={0.5}>
+                            <AbilityIcon abilityId={ab} size={16} />
+                            <span>{ABILITY_LABELS[ab]}</span>
+                          </Stack>
+                        </MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
+                ))}
+              </Stack>
+            </Box>
+          </Stack>
+        </Box>
+      </Stack>
     </Paper>
   )
 }

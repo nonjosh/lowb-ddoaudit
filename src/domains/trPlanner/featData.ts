@@ -1,5 +1,12 @@
 import { ABILITY_LABELS, CLASS_MAP, RACE_MAP, SKILL_MAP } from './ddoData'
-import type { AbilityId, DdoFeatDef, FeatPoolId, SkillId } from './types'
+import {
+  DDO_EPIC_DESTINY_FEATS,
+  DDO_EPIC_FEATS,
+  DDO_LEGENDARY_FEATS,
+} from './epicFeatData'
+import type { AbilityId, DdoFeatDef, FeatPoolId, RaceId, RequiredFeatEntry, SkillId } from './types'
+
+export { DDO_EPIC_DESTINY_FEATS, DDO_EPIC_FEATS, DDO_LEGENDARY_FEATS }
 
 const ALL_CASTER_POOLS: FeatPoolId[] = ['wizard', 'artificer', 'alchemist', 'arcane_trickster']
 const FTR_MNK: FeatPoolId[] = ['fighter', 'monk']
@@ -515,7 +522,7 @@ export const DDO_HEROIC_FEATS: DdoFeatDef[] = [
   { id: 'pl_warrior_wild', name: 'Past Life: Warrior of the Wild', category: 'Past Life', effect: '+2 Spot and grants Barkskin SLA (+2 to +5 Natural Armor AC, 3/rest).', minCharacterLevel: 3, otherPrereqs: ['1 Ranger Past Life'], wikiSlug: 'Past_Life:_Warrior_of_the_Wild' },
 
   // ── Defense / Utility / Class ──
-  { id: 'toughness', name: 'Toughness', category: 'Defense', effect: '+3 HP at Lv 1 plus +1 HP per character level (repeatable up to 3x).', bonusPools: FTR_MNK, repeatable: true, maxRepeats: 3, wikiSlug: 'Toughness' },
+  { id: 'toughness', name: 'Toughness', category: 'Defense', effect: '+3 HP at Lv 1 plus +1 HP per character level (repeatable up to 3x).', bonusPools: ['fighter', 'monk', 'epic_destiny'], repeatable: true, maxRepeats: 3, wikiSlug: 'Toughness' },
   { id: 'diehard', name: 'Diehard', category: 'Defense', effect: 'Automatically stabilize when incapacitated below 0 HP instead of bleeding out.', bonusPools: ['monk'], wikiSlug: 'Diehard' },
   { id: 'deflect_arrows', name: 'Deflect Arrows', category: 'Defense', effect: 'Automatically deflects one incoming ranged missile every 6 seconds.', minClassLevels: [{ classId: 'monk', level: 1 }, { classId: 'dragon_disciple', level: 1 }], minAbilities: { dex: 13 }, bonusPools: ['monk'], wikiSlug: 'Deflect_Arrows' },
   { id: 'heavy_armor', name: 'Heavy Armor Proficiency', category: 'Defense', effect: 'Grants proficiency with Heavy Armor (removes attack/skill penalties and enables full PRR scaling).', otherPrereqs: ['Medium Armor Proficiency'], bonusPools: ['fighter'], wikiSlug: 'Heavy_Armor_Proficiency' },
@@ -585,9 +592,16 @@ export const DDO_HEROIC_FEATS: DdoFeatDef[] = [
   { id: 'sf_balance', name: 'Skill Focus: Balance', category: 'Utility', effect: '+3 bonus to Balance.', bonusPools: ['artificer'], wikiSlug: 'Skill_Focus' },
 ]
 
+export const DDO_ALL_FEATS: DdoFeatDef[] = [
+  ...DDO_HEROIC_FEATS,
+  ...DDO_EPIC_FEATS,
+  ...DDO_EPIC_DESTINY_FEATS,
+  ...DDO_LEGENDARY_FEATS,
+]
+
 export function getAllFeatsMap(customFeats: DdoFeatDef[] = []): Map<string, DdoFeatDef> {
   const map = new Map<string, DdoFeatDef>()
-  for (const f of DDO_HEROIC_FEATS) map.set(f.id, f)
+  for (const f of DDO_ALL_FEATS) map.set(f.id, f)
   for (const f of customFeats) map.set(f.id, f)
   return map
 }
@@ -621,6 +635,11 @@ export function getFeatPrereqLines(
   }
   if (def.prereqFeats && def.prereqFeats.length > 0) {
     parts.push(`Feats: ${def.prereqFeats.map((id) => featMap.get(id)?.name ?? id).join(', ')}`)
+  }
+  if (def.prereqAnyFeats && def.prereqAnyFeats.length > 0) {
+    const names = def.prereqAnyFeats.map((id) => featMap.get(id)?.name ?? id)
+    const races = def.prereqOrRaces?.map((r) => RACE_MAP[r].name) ?? []
+    parts.push(`One of: ${[...races, ...names].join(' or ')}`)
   }
   if (def.otherPrereqs && def.otherPrereqs.length > 0) {
     for (const item of def.otherPrereqs) parts.push(item)
@@ -701,4 +720,71 @@ export function getMissingPrerequisites(
     visit(id, new Set())
   }
   return Array.from(missing)
+}
+
+/**
+ * Returns the row indices in `requiredFeats` that would transitively lose a satisfied
+ * prerequisite (all-of or any-of) if the entry at `removeIndex` were deleted.
+ */
+export function getDependentFeatIndicesOnRemove(
+  removeIndex: number,
+  requiredFeats: RequiredFeatEntry[],
+  autoGrantedIds: Set<string>,
+  raceId: RaceId,
+  featMap: Map<string, DdoFeatDef>,
+): Set<number> {
+  const brokenIndices = new Set<number>()
+  const removedId = requiredFeats[removeIndex]?.featId
+  if (!removedId) return brokenIndices
+
+  // If another copy or auto-grant still provides this feat, removing this row breaks nothing.
+  if (
+    autoGrantedIds.has(removedId) ||
+    requiredFeats.some((f, i) => i !== removeIndex && f.featId === removedId)
+  ) {
+    return brokenIndices
+  }
+
+  const lostFeatIds = new Set<string>([removedId])
+  let changed = true
+  while (changed) {
+    changed = false
+    const activeIds = new Set<string>(autoGrantedIds)
+    for (let i = 0; i < requiredFeats.length; i++) {
+      if (i === removeIndex || brokenIndices.has(i)) continue
+      activeIds.add(requiredFeats[i].featId)
+    }
+
+    for (let i = 0; i < requiredFeats.length; i++) {
+      if (i === removeIndex || brokenIndices.has(i)) continue
+      const def = featMap.get(requiredFeats[i].featId)
+      if (!def) continue
+
+      const allOfBroken = Boolean(
+        def.prereqFeats?.some((p) => !activeIds.has(p) && lostFeatIds.has(p)),
+      )
+      const anyOfBroken = Boolean(
+        def.prereqAnyFeats &&
+          def.prereqAnyFeats.length > 0 &&
+          !def.prereqOrRaces?.includes(raceId) &&
+          !def.prereqAnyFeats.some((p) => activeIds.has(p)) &&
+          def.prereqAnyFeats.some((p) => lostFeatIds.has(p)),
+      )
+
+      if (allOfBroken || anyOfBroken) {
+        brokenIndices.add(i)
+        changed = true
+        const stillProvided =
+          autoGrantedIds.has(def.id) ||
+          requiredFeats.some(
+            (f, j) => j !== removeIndex && !brokenIndices.has(j) && f.featId === def.id,
+          )
+        if (!stillProvided) {
+          lostFeatIds.add(def.id)
+        }
+      }
+    }
+  }
+
+  return brokenIndices
 }
