@@ -14,6 +14,7 @@ Key source files:
 
 - **Standard Races:** Dwarf, Human, Elf, Halfling, Warforged, Drow, Gnome, Half-Elf, Half-Orc, Dragonborn, Aasimar, Tiefling, Shifter, Tabaxi, Eladrin.
   - Human grants `+1` skill point per level (`+4` at L1) and `+1` bonus feat at L1.
+  - Every race in `DDO_RACES` carries its innate DDO Wiki ability score modifiers (`abilityModifiers`, plus `abilityModNote` for Eladrin seasonal `+1`), displayed in the race dropdown and as chips beside the selector (informational; players include racial modifiers in Starting Base scores).
 - **Iconic Races:** Force a specific class at Character Level 1 (`forcedLevel1ClassId`):
   - Purple Dragon Knight (Fighter; also `+1` skill pt/lv and `+1` L1 feat), Bladeforged (Paladin), Morninglord (Cleric), Shadar-kai (Rogue), Deep Gnome (Wizard), Aasimar Scourge (Ranger), Tiefling Scoundrel (Bard), Razorclaw Shifter (Barbarian), Tabaxi Trailblazer (Monk), Eladrin Chaosmancer (Wild Mage / Sorcerer).
 

@@ -5,10 +5,12 @@ import type {
   DdoClassDef,
   DdoRaceDef,
   DdoSkillDef,
+  LevelUpAbilityPlan,
   LevelUpMilestone,
   RaceId,
   SkillId,
   TrPlannerConfig,
+  TumbleTargetRank,
 } from './types'
 
 export const ABILITY_IDS: AbilityId[] = ['str', 'dex', 'con', 'int', 'wis', 'cha']
@@ -25,6 +27,54 @@ export const ABILITY_LABELS: Record<AbilityId, string> = {
 export const LEVEL_UP_MILESTONES: LevelUpMilestone[] = [4, 8, 12, 16, 20]
 
 export const STANDARD_FEAT_LEVELS = [1, 3, 6, 9, 12, 15, 18] as const
+
+export const TUMBLE_RANK_OPTIONS: readonly TumbleTargetRank[] = [1, 10, 20]
+
+export const DEFAULT_STARTING_ABILITIES: Record<AbilityId, number> = {
+  str: 14,
+  dex: 12,
+  con: 16,
+  int: 12,
+  wis: 8,
+  cha: 12,
+}
+
+export const DEFAULT_ABILITY_TOMES: Record<AbilityId, number> = {
+  str: 8,
+  dex: 8,
+  con: 8,
+  int: 8,
+  wis: 8,
+  cha: 8,
+}
+
+export function makeUniformLevelUps(ability: AbilityId): LevelUpAbilityPlan {
+  return { 4: ability, 8: ability, 12: ability, 16: ability, 20: ability }
+}
+
+export const DEFAULT_TR_PLANNER_CONFIG: TrPlannerConfig = {
+  raceId: 'dwarf',
+  startingAbilities: { ...DEFAULT_STARTING_ABILITIES, int: 12 },
+  abilityTomes: { ...DEFAULT_ABILITY_TOMES, int: 8 },
+  levelUpAbilities: makeUniformLevelUps('con'),
+  classSplit: [
+    { classId: 'artificer', levels: 15 },
+    { classId: 'paladin', levels: 4 },
+    { classId: 'wizard', levels: 1 },
+  ],
+  skillPriorities: [
+    { skillId: 'tumble', targetRank: 1 },
+    { skillId: 'intimidate', targetRank: 'max' },
+    { skillId: 'search', targetRank: 'max' },
+    { skillId: 'disable_device', targetRank: 'max' },
+    { skillId: 'jump', targetRank: 'max' },
+    { skillId: 'umd', targetRank: 'max' },
+    { skillId: 'open_lock', targetRank: 'max' },
+  ],
+  pinnedLevels: {},
+  requiredFeats: [],
+  customFeats: [],
+}
 
 export const DDO_SKILLS: DdoSkillDef[] = [
   { id: 'balance', name: 'Balance', shortName: 'Bal', keyAbility: 'dex', trainedOnly: false, wikiSlug: 'Balance' },
@@ -481,31 +531,31 @@ export const CLASS_MAP: Record<ClassId, DdoClassDef> = Object.fromEntries(
 ) as Record<ClassId, DdoClassDef>
 
 export const DDO_RACES: DdoRaceDef[] = [
-  { id: 'dwarf', name: 'Dwarf' },
+  { id: 'dwarf', name: 'Dwarf', abilityModifiers: { con: 2, cha: -2 } },
   { id: 'human', name: 'Human', extraSkillPointPerLevel: true, extraLevel1Feat: true },
-  { id: 'elf', name: 'Elf' },
-  { id: 'halfling', name: 'Halfling' },
-  { id: 'warforged', name: 'Warforged' },
-  { id: 'drow', name: 'Drow', intModNote: '+2 racial INT (include in Starting INT)' },
-  { id: 'gnome', name: 'Gnome', intModNote: '+2 racial INT (include in Starting INT)' },
+  { id: 'elf', name: 'Elf', abilityModifiers: { dex: 2, con: -2 } },
+  { id: 'halfling', name: 'Halfling', abilityModifiers: { dex: 2, str: -2 } },
+  { id: 'warforged', name: 'Warforged', abilityModifiers: { con: 2, wis: -2, cha: -2 } },
+  { id: 'drow', name: 'Drow', abilityModifiers: { dex: 2, int: 2, cha: 2, con: -2 } },
+  { id: 'gnome', name: 'Gnome', abilityModifiers: { int: 2, str: -2 } },
   { id: 'half_elf', name: 'Half-Elf' },
-  { id: 'half_orc', name: 'Half-Orc', intModNote: '-2 racial INT (include in Starting INT)' },
-  { id: 'dragonborn', name: 'Dragonborn' },
-  { id: 'aasimar', name: 'Aasimar' },
-  { id: 'tiefling', name: 'Tiefling' },
-  { id: 'shifter', name: 'Shifter' },
-  { id: 'tabaxi', name: 'Tabaxi' },
-  { id: 'eladrin', name: 'Eladrin' },
+  { id: 'half_orc', name: 'Half-Orc', abilityModifiers: { str: 2, int: -2, cha: -2 } },
+  { id: 'dragonborn', name: 'Dragonborn', abilityModifiers: { str: 2, cha: 2, dex: -2 } },
+  { id: 'aasimar', name: 'Aasimar', abilityModifiers: { wis: 2 } },
+  { id: 'tiefling', name: 'Tiefling', abilityModifiers: { cha: 2 } },
+  { id: 'shifter', name: 'Shifter', abilityModifiers: { dex: 2, int: -2 } },
+  { id: 'tabaxi', name: 'Tabaxi', abilityModifiers: { dex: 2 } },
+  { id: 'eladrin', name: 'Eladrin', abilityModifiers: { dex: 2 }, abilityModNote: '+1 seasonal STR/INT/WIS/CHA' },
   { id: 'pdk', name: 'Purple Dragon Knight (Iconic)', isIconic: true, extraSkillPointPerLevel: true, extraLevel1Feat: true, forcedLevel1ClassId: 'fighter' },
-  { id: 'bladeforged', name: 'Bladeforged (Iconic)', isIconic: true, forcedLevel1ClassId: 'paladin' },
-  { id: 'morninglord', name: 'Sun Elf / Morninglord (Iconic)', isIconic: true, forcedLevel1ClassId: 'cleric', intModNote: '+2 racial INT (include in Starting INT)' },
-  { id: 'shadar_kai', name: 'Shadar-kai (Iconic)', isIconic: true, forcedLevel1ClassId: 'rogue' },
-  { id: 'deep_gnome', name: 'Deep Gnome (Iconic)', isIconic: true, forcedLevel1ClassId: 'wizard', intModNote: '+2 racial INT (include in Starting INT)' },
-  { id: 'aasimar_scourge', name: 'Scourge Aasimar (Iconic)', isIconic: true, forcedLevel1ClassId: 'ranger' },
-  { id: 'tiefling_scoundrel', name: 'Tiefling Scoundrel (Iconic)', isIconic: true, forcedLevel1ClassId: 'bard' },
-  { id: 'razorclaw_shifter', name: 'Razorclaw Shifter (Iconic)', isIconic: true, forcedLevel1ClassId: 'barbarian' },
-  { id: 'tabaxi_trailblazer', name: 'Tabaxi Trailblazer (Iconic)', isIconic: true, forcedLevel1ClassId: 'monk' },
-  { id: 'eladrin_chaosmancer', name: 'Eladrin Chaosmancer (Iconic)', isIconic: true, forcedLevel1ClassId: 'wild_mage' },
+  { id: 'bladeforged', name: 'Bladeforged (Iconic)', isIconic: true, forcedLevel1ClassId: 'paladin', abilityModifiers: { con: 2, dex: -2, wis: -2 } },
+  { id: 'morninglord', name: 'Sun Elf / Morninglord (Iconic)', isIconic: true, forcedLevel1ClassId: 'cleric', abilityModifiers: { int: 2, con: -2 } },
+  { id: 'shadar_kai', name: 'Shadar-kai (Iconic)', isIconic: true, forcedLevel1ClassId: 'rogue', abilityModifiers: { dex: 2, cha: -2 } },
+  { id: 'deep_gnome', name: 'Deep Gnome (Iconic)', isIconic: true, forcedLevel1ClassId: 'wizard', abilityModifiers: { int: 2, wis: 2, str: -2, cha: -2 } },
+  { id: 'aasimar_scourge', name: 'Scourge Aasimar (Iconic)', isIconic: true, forcedLevel1ClassId: 'ranger', abilityModifiers: { wis: 2 } },
+  { id: 'tiefling_scoundrel', name: 'Tiefling Scoundrel (Iconic)', isIconic: true, forcedLevel1ClassId: 'bard', abilityModifiers: { cha: 2 } },
+  { id: 'razorclaw_shifter', name: 'Razorclaw Shifter (Iconic)', isIconic: true, forcedLevel1ClassId: 'barbarian', abilityModifiers: { str: 2, int: -2 } },
+  { id: 'tabaxi_trailblazer', name: 'Tabaxi Trailblazer (Iconic)', isIconic: true, forcedLevel1ClassId: 'monk', abilityModifiers: { dex: 2 } },
+  { id: 'eladrin_chaosmancer', name: 'Eladrin Chaosmancer (Iconic)', isIconic: true, forcedLevel1ClassId: 'wild_mage', abilityModifiers: { cha: 2 }, abilityModNote: '+1 seasonal STR/INT/WIS/CHA' },
 ]
 
 export const RACE_MAP: Record<RaceId, DdoRaceDef> = Object.fromEntries(
@@ -716,21 +766,130 @@ export function validateConfig(config: TrPlannerConfig): ConfigValidation {
     }
   }
 
-  // Milestone validation
-  if (config.milestone) {
-    const allowed = splitMap.get(config.milestone.classId) ?? 0
-    if (config.milestone.classLevel > allowed) {
-      errors.push(
-        `Milestone ${CLASS_MAP[config.milestone.classId].name} ${config.milestone.classLevel} exceeds split (${allowed}).`,
-      )
-    }
-    if (
-      config.milestone.maxCharacterLevel !== undefined &&
-      config.milestone.maxCharacterLevel < config.milestone.classLevel
-    ) {
-      errors.push('Milestone max character level cannot be lower than the target class level.')
+  // Current Progress (Mid-TR Resume) validation
+  if (config.currentProgress) {
+    const cp = config.currentProgress
+    if (!Number.isInteger(cp.currentLevel) || cp.currentLevel < 1 || cp.currentLevel > 19) {
+      errors.push('Current progress level must be between 1 and 19.')
+    } else {
+      let takenSum = 0
+      const seenAtCurrent = new Set<ClassId>()
+      for (const [clsKey, cnt] of Object.entries(cp.takenClassLevels)) {
+        const clsId = clsKey as ClassId
+        if (!Object.prototype.hasOwnProperty.call(CLASS_MAP, clsId)) continue
+        const n = cnt ?? 0
+        if (n < 0 || !Number.isInteger(n)) {
+          errors.push(`Invalid taken level count for ${CLASS_MAP[clsId].name}.`)
+          continue
+        }
+        if (n > 0) {
+          seenAtCurrent.add(clsId)
+          const allowed = splitMap.get(clsId) ?? 0
+          if (n > allowed) {
+            errors.push(
+              `Current progress has ${n} ${CLASS_MAP[clsId].name} levels, exceeding split (${allowed}).`,
+            )
+          }
+        }
+        takenSum += n
+      }
+      if (takenSum !== cp.currentLevel) {
+        errors.push(
+          `Current progress class levels sum to ${takenSum}, but current level is ${cp.currentLevel}.`,
+        )
+      }
+      if (race.forcedLevel1ClassId && (cp.takenClassLevels[race.forcedLevel1ClassId] ?? 0) < 1) {
+        errors.push(
+          `${race.name} requires at least 1 taken level of ${CLASS_MAP[race.forcedLevel1ClassId].name}.`,
+        )
+      }
+      for (const [sidKey, half] of Object.entries(cp.currentSkillHalfRanks)) {
+        const sid = sidKey as SkillId
+        if (!Object.prototype.hasOwnProperty.call(SKILL_MAP, sid)) continue
+        const h = half ?? 0
+        const maxH = getMaxHalfRanksAtLevel(sid, seenAtCurrent, cp.currentLevel)
+        if (h < 0 || h > maxH) {
+          errors.push(
+            `${SKILL_MAP[sid].name} current rank (${h / 2}) exceeds Lv ${cp.currentLevel} cap (${maxH / 2}).`,
+          )
+        }
+      }
     }
   }
 
   return { errors, warnings }
+}
+
+/**
+ * Builds a deterministic class sequence prefix of length `currentProgress.currentLevel`
+ * matching `takenClassLevels` (honoring Iconic forced Level 1 first if applicable).
+ */
+export function buildLockedPrefixFromProgress(config: TrPlannerConfig): ClassId[] {
+  const cp = config.currentProgress
+  if (!cp || cp.currentLevel <= 0) return []
+
+  const forcedL1 = RACE_MAP[config.raceId].forcedLevel1ClassId
+
+  if (Array.isArray(cp.takenClassSequence) && cp.takenClassSequence.length === cp.currentLevel) {
+    const seqCounts = new Map<ClassId, number>()
+    let validSeq = true
+    for (const clsId of cp.takenClassSequence) {
+      if (!Object.prototype.hasOwnProperty.call(CLASS_MAP, clsId)) {
+        validSeq = false
+        break
+      }
+      seqCounts.set(clsId, (seqCounts.get(clsId) ?? 0) + 1)
+    }
+    if (validSeq && (!forcedL1 || cp.takenClassSequence[0] === forcedL1)) {
+      let countsMatch = true
+      for (const [k, v] of Object.entries(cp.takenClassLevels)) {
+        const clsId = k as ClassId
+        if ((v ?? 0) > 0 && seqCounts.get(clsId) !== v) {
+          countsMatch = false
+          break
+        }
+      }
+      if (countsMatch) {
+        for (const [clsId, cnt] of seqCounts) {
+          if ((cp.takenClassLevels[clsId] ?? 0) !== cnt) {
+            countsMatch = false
+            break
+          }
+        }
+      }
+      if (countsMatch) {
+        return cp.takenClassSequence.slice()
+      }
+    }
+  }
+
+  const remaining = new Map<ClassId, number>()
+  for (const [k, v] of Object.entries(cp.takenClassLevels)) {
+    const clsId = k as ClassId
+    if (Object.prototype.hasOwnProperty.call(CLASS_MAP, clsId) && (v ?? 0) > 0) {
+      remaining.set(clsId, v!)
+    }
+  }
+
+  const prefix: ClassId[] = []
+  if (forcedL1 && (remaining.get(forcedL1) ?? 0) > 0) {
+    prefix.push(forcedL1)
+    remaining.set(forcedL1, remaining.get(forcedL1)! - 1)
+  }
+
+  for (const entry of config.classSplit) {
+    const cnt = remaining.get(entry.classId) ?? 0
+    for (let i = 0; i < cnt && prefix.length < cp.currentLevel; i++) {
+      prefix.push(entry.classId)
+    }
+    remaining.delete(entry.classId)
+  }
+
+  for (const [clsId, cnt] of remaining) {
+    for (let i = 0; i < cnt && prefix.length < cp.currentLevel; i++) {
+      prefix.push(clsId)
+    }
+  }
+
+  return prefix
 }

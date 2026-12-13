@@ -15,18 +15,27 @@ import {
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline'
 import ContentCopyIcon from '@mui/icons-material/ContentCopy'
 import DragIndicatorIcon from '@mui/icons-material/DragIndicator'
-import ExpandLessIcon from '@mui/icons-material/ExpandLess'
-import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import LockIcon from '@mui/icons-material/Lock'
 import LockOpenIcon from '@mui/icons-material/LockOpen'
 import ShareIcon from '@mui/icons-material/Share'
+import TableRowsIcon from '@mui/icons-material/TableRows'
+import TuneIcon from '@mui/icons-material/Tune'
+import UnfoldLessIcon from '@mui/icons-material/UnfoldLess'
+import UnfoldMoreIcon from '@mui/icons-material/UnfoldMore'
+import ViewColumnIcon from '@mui/icons-material/ViewColumn'
 import {
   Alert,
   Box,
   Button,
   Chip,
+  Divider,
+  FormControl,
   IconButton,
+  InputLabel,
+  MenuItem,
   Paper,
+  Popover,
+  Select,
   Stack,
   Table,
   TableBody,
@@ -34,10 +43,12 @@ import {
   TableContainer,
   TableHead,
   TableRow,
+  ToggleButton,
+  ToggleButtonGroup,
   Tooltip,
   Typography,
 } from '@mui/material'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { type MouseEvent, useEffect, useMemo, useRef, useState } from 'react'
 
 import {
   ABILITY_IDS,
@@ -56,14 +67,28 @@ import {
   evaluateAllFeatSlotDrops,
 } from '@/domains/trPlanner/featSolver'
 import {
+  type LevelRange,
+  buildMarkdownExport,
+  buildTimelineSegments,
+  formatHalfRanks,
+  formatLevelRange,
+  getSortedSkillIds,
+  isRangeFullyCollapsed,
+  mergeLevelRanges,
+  subtractLevelRange,
+  summarizeRangeClasses,
+} from '@/domains/trPlanner/planExport'
+import {
   type ClassSwapEvaluation,
   evaluateClassLevelSwaps,
 } from '@/domains/trPlanner/skillSolver'
 import type {
+  AbilityId,
   AssignedFeat,
   ClassId,
   DdoFeatDef,
   FeatSlot,
+  LevelAllocationRow,
   LevelUpMilestone,
   RequiredFeatEntry,
   SkillId,
@@ -73,11 +98,11 @@ import type {
 
 import FeatTooltip from './FeatTooltip'
 import {
+  AbilityIcon,
   BONUS_FEAT_BG,
   BONUS_FEAT_BORDER,
   BONUS_FEAT_TEXT,
   ClassChip,
-  ClassIcon,
   FeatIcon,
   SkillIcon,
 } from './TrPlannerIcons'
@@ -85,6 +110,7 @@ import {
 export interface SwapFeatRef {
   featId: string
   reqIndex?: number
+  takenIndex?: number
   level: number
   slotIndex: number
 }
@@ -98,17 +124,20 @@ interface LevelPlanTableProps {
     toLevel: number,
     swappedSeq: ClassId[],
     adjustedRequiredFeats?: RequiredFeatEntry[],
+    adjustedTakenFeatPins?: Array<{ level: number; slotIndex: number } | null>,
   ) => void
-  onSelectMilestoneLevel?: (maxCharLevel: number) => void
   onMoveFeatToSlot?: (
     featId: string,
     reqIndex: number | undefined,
     targetLevel: number,
     targetSlotIndex: number,
+    takenIndex?: number,
   ) => void
   onSwapFeatSlots?: (featA: SwapFeatRef, featB: SwapFeatRef) => void
   onClearClassPins?: () => void
   onClearFeatPins?: () => void
+  onEditProgress?: () => void
+  onClearProgress?: () => void
   onCopyShareUrl: () => Promise<boolean>
   showFeatsColumn?: boolean
 }
@@ -125,89 +154,203 @@ const VISUALLY_HIDDEN_SX = {
   border: 0,
 } as const
 
-function formatHalfRanks(half: number): string {
-  return half % 2 === 0 ? String(half / 2) : `${(half / 2).toFixed(1)}`
-}
+const STICKY_LABEL_CELL_SX = {
+  position: 'sticky',
+  left: 0,
+  zIndex: 2,
+  bgcolor: 'background.paper',
+  borderRight: '1px solid',
+  borderRightColor: 'divider',
+  minWidth: 150,
+  whiteSpace: 'nowrap',
+} as const
 
-function getSortedSkillIds(skillPriorities: TrPlannerConfig['skillPriorities']): SkillId[] {
-  return skillPriorities
-    .map((p) => p.skillId)
-    .sort((a, b) => SKILL_MAP[a].name.localeCompare(SKILL_MAP[b].name, 'en'))
-}
+const LV20_COL_SX = {
+  borderLeft: '2px solid rgba(144, 202, 249, 0.35)',
+  bgcolor: 'rgba(144, 202, 249, 0.04)',
+} as const
 
-function buildMarkdownExport(
-  config: TrPlannerConfig,
-  result: TrPlanResult,
-  showAbilities = false,
-): string {
-  const skills = getSortedSkillIds(config.skillPriorities)
-  const race = RACE_MAP[config.raceId].name
-  const splitStr = config.classSplit
-    .filter((e) => e.levels > 0)
-    .map((e) => `${e.levels} ${CLASS_MAP[e.classId].shortName}`)
-    .join(' / ')
+const VIEW_TOGGLE_BTN_SX = {
+  height: 28,
+  px: 1,
+  py: 0,
+  textTransform: 'none',
+  fontSize: '0.74rem',
+  fontWeight: 600,
+  lineHeight: 1,
+} as const
 
-  const lines: string[] = []
-  lines.push(`### ${race} ${splitStr} — TR Leveling Plan`)
-  lines.push(
-    `**Total Skill Points:** ${result.totalPointsGranted} | **Effective Ranks:** ${result.totalEffectiveRanks} | **Final BAB:** +${result.finalBab}`,
-  )
-  lines.push(
-    '**Achieved:** ' +
-      (result.summaries.length > 0
-        ? result.summaries
-            .map((s) => `${SKILL_MAP[s.skillId].name} ${s.achievedEffective}/${s.targetRank}`)
-            .join(', ')
-        : 'None'),
-  )
-  lines.push('')
-
-  const hasFeats = result.rows.some((r) => r.feats.length > 0)
-  const abilityHeaders = showAbilities ? ABILITY_IDS.map((ab) => ABILITY_LABELS[ab]) : ['INT']
-  const headers = [
-    'Lv',
-    'Class',
-    'BAB',
-    ...abilityHeaders,
-    'Pts',
-    ...skills.map((s) => SKILL_MAP[s].shortName),
-    ...(result.totalSparePoints > 0 ? ['Spare'] : []),
-    ...(hasFeats ? ['Feats'] : []),
-  ]
-  lines.push(`| ${headers.join(' | ')} |`)
-  lines.push(`| ${headers.map(() => '---').join(' | ')} |`)
-
-  for (const row of result.rows) {
-    const cls = `${CLASS_MAP[row.classId].shortName} ${row.classLevel}`
-    const abilityCells = showAbilities
-      ? ABILITY_IDS.map((ab) => {
-          const score = getAbilityScoreAtLevel(config, ab, row.level)
-          const mod = getAbilityModifier(score)
-          return `${score} (${mod >= 0 ? '+' : ''}${mod})`
-        })
-      : [`${row.effectiveInt} (${row.intMod >= 0 ? '+' : ''}${row.intMod})`]
-    const skillCells = skills.map((s) => {
-      const sp = row.skillSpends[s]
-      if (!sp) return '0'
-      const cum = formatHalfRanks(sp.cumulativeHalf)
-      if (sp.pointsSpent === 0) return cum
-      const delta = sp.isClassSkillNow ? `+${sp.pointsSpent}` : `+${sp.pointsSpent}pt`
-      return `${cum} (${delta})`
-    })
-    const cols = [
-      String(row.level),
-      cls,
-      `+${row.bab}`,
-      ...abilityCells,
-      String(row.skillPointsGranted),
-      ...skillCells,
-      ...(result.totalSparePoints > 0 ? [String(row.sparePoints)] : []),
-      ...(hasFeats ? [row.feats.map((f) => f.featName).join(', ') || '—'] : []),
-    ]
-    lines.push(`| ${cols.join(' | ')} |`)
+function SkillSpendCell({
+  sid,
+  row,
+  isLv20,
+  isLv20Col = false,
+}: {
+  sid: SkillId
+  row: LevelAllocationRow
+  isLv20: boolean
+  isLv20Col?: boolean
+}) {
+  const sp = row.skillSpends[sid]
+  if (!sp) {
+    return (
+      <TableCell align="center" sx={isLv20Col ? LV20_COL_SX : undefined}>
+        —
+      </TableCell>
+    )
   }
-  return lines.join('\n')
+  const hasSpend = sp.pointsSpent > 0
+  const maxEffAtLv = Math.floor(sp.capHalf / 2)
+  const effAtLv = Math.floor(sp.cumulativeHalf / 2)
+  const isCapped = isLv20
+    ? maxEffAtLv > 0 && effAtLv >= maxEffAtLv
+    : sp.capHalf > 0 && sp.cumulativeHalf >= sp.capHalf
+  const belowCapHalf = Math.max(0, sp.capHalf - sp.cumulativeHalf)
+  const bg = !hasSpend
+    ? isLv20Col
+      ? 'rgba(144, 202, 249, 0.04)'
+      : undefined
+    : sp.isClassSkillNow
+      ? 'rgba(76, 175, 80, 0.14)'
+      : 'rgba(255, 167, 38, 0.14)'
+
+  return (
+    <TableCell
+      align="center"
+      sx={{
+        position: 'relative',
+        bgcolor: bg,
+        px: 0.6,
+        pt: 1.25,
+        pb: 0.5,
+        whiteSpace: 'nowrap',
+        fontVariantNumeric: 'tabular-nums',
+        ...(isLv20Col ? { borderLeft: '2px solid rgba(144, 202, 249, 0.35)' } : {}),
+      }}
+    >
+      {isCapped && (
+        <Box
+          component="span"
+          aria-hidden="true"
+          sx={{
+            position: 'absolute',
+            top: 2,
+            right: 3,
+            fontSize: '0.5rem',
+            fontWeight: 800,
+            letterSpacing: 0.2,
+            lineHeight: 1,
+            color: 'success.main',
+            pointerEvents: 'none',
+            userSelect: 'none',
+          }}
+        >
+          MAX
+        </Box>
+      )}
+      <Tooltip
+        title={`${SKILL_MAP[sid].name} — Cap at Lv ${row.level}: ${formatHalfRanks(sp.capHalf)} (${sp.isClassSkillNow ? 'Class skill: 1 pt/rank' : 'Cross-class: 2 pts/rank'})${
+          isCapped
+            ? isLv20
+              ? ` · At Lv 20 MAX (${maxEffAtLv})`
+              : ` · Capped at Lv ${row.level}`
+            : ` · ${formatHalfRanks(belowCapHalf)} below cap`
+        }`}
+      >
+        <Box sx={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+          <Typography
+            variant="body2"
+            component="span"
+            fontWeight={hasSpend || (isLv20 && isCapped) ? 700 : 400}
+            color={isLv20 && isCapped ? 'success.light' : hasSpend ? 'text.primary' : 'text.secondary'}
+          >
+            {formatHalfRanks(sp.cumulativeHalf)}
+          </Typography>
+          {hasSpend && (
+            <Typography
+              variant="caption"
+              component="span"
+              sx={{ ml: 0.4, color: sp.isClassSkillNow ? 'success.main' : 'warning.main' }}
+            >
+              {sp.isClassSkillNow ? `+${sp.pointsSpent}` : `+${sp.pointsSpent}pt`}
+            </Typography>
+          )}
+        </Box>
+      </Tooltip>
+      {isCapped && (
+        <Box component="span" sx={VISUALLY_HIDDEN_SX}>
+          {' '}
+          (max at level)
+        </Box>
+      )}
+    </TableCell>
+  )
 }
+
+function AbilityScoreCell({
+  config,
+  ab,
+  level,
+  isLv20Col = false,
+  compact = false,
+  isCompleted = false,
+  isBoundary = false,
+}: {
+  config: TrPlannerConfig
+  ab: AbilityId
+  level: number
+  isLv20Col?: boolean
+  compact?: boolean
+  isCompleted?: boolean
+  isBoundary?: boolean
+}) {
+  const score = getAbilityScoreAtLevel(config, ab, level)
+  const isLevelUpPick =
+    (LEVEL_UP_MILESTONES as readonly number[]).includes(level) &&
+    config.levelUpAbilities[level as LevelUpMilestone] === ab
+  const mod = getAbilityModifier(score)
+  return (
+    <TableCell
+      align="center"
+      sx={{
+        whiteSpace: 'nowrap',
+        fontVariantNumeric: 'tabular-nums',
+        ...(compact ? { px: 0.35, fontSize: '0.78rem' } : {}),
+        fontWeight: isLevelUpPick ? 700 : 400,
+        color: isLevelUpPick ? 'primary.light' : 'text.primary',
+        bgcolor: isLevelUpPick
+          ? 'rgba(144, 202, 249, 0.10)'
+          : isCompleted
+            ? 'rgba(156, 39, 176, 0.06)'
+            : isLv20Col
+              ? 'rgba(144, 202, 249, 0.04)'
+              : undefined,
+        ...(isBoundary ? { borderRight: '2px solid rgba(186, 104, 200, 0.45)' } : {}),
+        ...(isLv20Col ? { borderLeft: '2px solid rgba(144, 202, 249, 0.35)' } : {}),
+      }}
+    >
+      {score} ({mod >= 0 ? `+${mod}` : mod})
+      {isLevelUpPick && (
+        <>
+          <Box
+            component="span"
+            aria-hidden="true"
+            sx={{ ml: 0.4, fontSize: '0.65rem' }}
+            title="Level-up +1 stat increase"
+          >
+            ▲
+          </Box>
+          <Box component="span" sx={VISUALLY_HIDDEN_SX}>
+            {' '}
+            (+1 level-up)
+          </Box>
+        </>
+      )}
+    </TableCell>
+  )
+}
+
+const LEVEL_NUMBERS = Array.from({ length: 20 }, (_, i) => i + 1)
 
 interface FeatPillVisualProps {
   feat: AssignedFeat
@@ -233,9 +376,21 @@ function FeatPillVisual({ feat, def, isPinned, compact = false, isOverlay = fals
         userSelect: 'none',
         fontSize: compact ? '0.76rem' : '0.78rem',
         fontWeight: 700,
-        bgcolor: isGeneral ? 'primary.main' : BONUS_FEAT_BG,
-        color: isGeneral ? 'primary.contrastText' : BONUS_FEAT_TEXT,
-        border: '1px solid rgba(0, 0, 0, 0.22)',
+        bgcolor: feat.isAlreadyTaken
+          ? isGeneral
+            ? 'secondary.dark'
+            : BONUS_FEAT_BG
+          : isGeneral
+            ? 'primary.main'
+            : BONUS_FEAT_BG,
+        color: feat.isAlreadyTaken
+          ? isGeneral
+            ? '#ffffff'
+            : BONUS_FEAT_TEXT
+          : isGeneral
+            ? 'primary.contrastText'
+            : BONUS_FEAT_TEXT,
+        border: feat.isAlreadyTaken ? '1px solid rgba(186, 104, 200, 0.7)' : '1px solid rgba(0, 0, 0, 0.22)',
         boxShadow: isOverlay ? 6 : isPinned ? '0 0 0 2px #ffb300' : 0,
         whiteSpace: 'nowrap',
       }}
@@ -284,7 +439,11 @@ function DraggableFeatChip({
       feat={def}
       featMap={featMap}
       disabled={isDragging || isDraggingAny}
-      assignmentNote={`Learned at Lv ${feat.level} · ${feat.sourceLabel}${isPinned ? ' (Pinned)' : ''}`}
+      assignmentNote={
+        feat.isAlreadyTaken
+          ? `Already taken at Lv ${feat.level} · ${feat.sourceLabel}${isPinned ? ' (Pinned)' : ''} — drag to reorder within completed levels`
+          : `Learned at Lv ${feat.level} · ${feat.sourceLabel}${isPinned ? ' (Pinned)' : ''}`
+      }
     >
       <Box
         ref={setNodeRef}
@@ -294,6 +453,8 @@ function DraggableFeatChip({
           display: 'inline-flex',
           opacity: isDragging ? 0.32 : 1,
           transition: 'opacity 120ms ease',
+          touchAction: 'none',
+          userSelect: 'none',
         }}
       >
         <FeatPillVisual feat={feat} def={def} isPinned={isPinned} compact={compact} />
@@ -452,10 +613,12 @@ interface DroppableDraggableClassCellProps {
   classLevel: number
   isPinned: boolean
   isForced: boolean
+  isCompleted?: boolean
   isDraggingClass: boolean
   isDraggingFeat: boolean
   swapEval: ClassSwapEvaluation | null
   onTogglePin: (level: number, classId: ClassId) => void
+  compact?: boolean
 }
 
 function DroppableDraggableClassCell({
@@ -464,10 +627,12 @@ function DroppableDraggableClassCell({
   classLevel,
   isPinned,
   isForced,
+  isCompleted = false,
   isDraggingClass,
   isDraggingFeat,
   swapEval,
   onTogglePin,
+  compact = false,
 }: DroppableDraggableClassCellProps) {
   const cls = CLASS_MAP[classId]
   const { attributes, listeners, setNodeRef: setDragRef, isDragging } = useDraggable({
@@ -483,40 +648,55 @@ function DroppableDraggableClassCell({
 
   const isSelf = swapEval?.mode === 'self'
   const isAvailable = Boolean(isDraggingClass && swapEval && swapEval.mode === 'swap')
+  const isWarning = Boolean(isDraggingClass && swapEval && swapEval.mode === 'swap_warn')
   const isUnavailable = Boolean(isDraggingClass && swapEval && swapEval.mode === 'invalid')
 
   return (
-    <Stack direction="row" alignItems="center" gap={0.5} sx={{ flexWrap: 'nowrap' }}>
+    <Stack
+      direction={compact ? 'column' : 'row'}
+      alignItems="center"
+      justifyContent={compact ? 'flex-start' : 'center'}
+      gap={compact ? 0.25 : 0.5}
+      sx={{ flexWrap: 'nowrap' }}
+    >
       <Box
         ref={setDropRef}
         sx={{
           display: 'inline-flex',
           alignItems: 'center',
-          borderRadius: 999,
+          borderRadius: compact ? 2 : 999,
           p: 0.25,
           border: '1.5px dashed',
           borderColor: isSelf
             ? 'rgba(255, 255, 255, 0.35)'
             : isAvailable
               ? 'success.main'
-              : isUnavailable
-                ? 'error.main'
-                : 'transparent',
+              : isWarning
+                ? 'warning.main'
+                : isUnavailable
+                  ? 'error.main'
+                  : 'transparent',
           bgcolor: isAvailable
             ? isOver
               ? 'rgba(76, 175, 80, 0.30)'
               : 'rgba(76, 175, 80, 0.15)'
-            : isUnavailable
+            : isWarning
               ? isOver
-                ? 'rgba(244, 67, 54, 0.28)'
-                : 'rgba(244, 67, 54, 0.12)'
-              : 'transparent',
+                ? 'rgba(255, 167, 38, 0.30)'
+                : 'rgba(255, 167, 38, 0.15)'
+              : isUnavailable
+                ? isOver
+                  ? 'rgba(244, 67, 54, 0.28)'
+                  : 'rgba(244, 67, 54, 0.12)'
+                : 'transparent',
           boxShadow:
             isOver && isAvailable
               ? '0 0 0 2px rgba(76, 175, 80, 0.55)'
-              : isOver && isUnavailable
-                ? '0 0 0 2px rgba(244, 67, 54, 0.5)'
-                : 'none',
+              : isOver && isWarning
+                ? '0 0 0 2px rgba(255, 167, 38, 0.55)'
+                : isOver && isUnavailable
+                  ? '0 0 0 2px rgba(244, 67, 54, 0.5)'
+                  : 'none',
           opacity: isSelf ? 0.45 : isUnavailable ? 0.72 : 1,
           transition: 'all 120ms ease',
         }}
@@ -530,35 +710,44 @@ function DroppableDraggableClassCell({
             alignItems: 'center',
             cursor: isForced ? 'default' : 'grab',
             opacity: isDragging ? 0.32 : 1,
+            touchAction: isForced ? undefined : 'none',
+            userSelect: 'none',
           }}
         >
-          <ClassChip classId={classId} label={`${cls.shortName} ${classLevel}`} iconSize={20} />
+          <ClassChip
+            classId={classId}
+            label={`${cls.shortName} ${classLevel}`}
+            iconSize={20}
+            stacked={compact}
+          />
         </Box>
       </Box>
 
-      <Tooltip title={isForced ? 'Forced by Iconic race' : isPinned ? 'Unpin level' : 'Pin class at this level'}>
-        <span>
-          <IconButton
-            size="small"
-            disabled={isForced}
-            aria-label={
-              isForced
-                ? `Level ${level} ${cls.name} forced by Iconic race`
-                : isPinned
-                  ? `Unpin Level ${level} ${cls.name}`
-                  : `Pin Level ${level} as ${cls.name}`
-            }
-            onClick={() => onTogglePin(level, classId)}
-            sx={{ p: 0.25 }}
-          >
-            {isPinned ? (
-              <LockIcon sx={{ fontSize: 15, color: 'primary.main' }} />
-            ) : (
-              <LockOpenIcon sx={{ fontSize: 15, color: 'text.disabled' }} />
-            )}
-          </IconButton>
-        </span>
-      </Tooltip>
+      {!isCompleted && (
+        <Tooltip title={isForced ? 'Forced by Iconic race' : isPinned ? 'Unpin level' : 'Pin class at this level'}>
+          <span>
+            <IconButton
+              size="small"
+              disabled={isForced}
+              aria-label={
+                isForced
+                  ? `Level ${level} ${cls.name} forced by Iconic race`
+                  : isPinned
+                    ? `Unpin Level ${level} ${cls.name}`
+                    : `Pin Level ${level} as ${cls.name}`
+              }
+              onClick={() => onTogglePin(level, classId)}
+              sx={{ p: 0.25 }}
+            >
+              {isPinned ? (
+                <LockIcon sx={{ fontSize: 15, color: 'primary.main' }} />
+              ) : (
+                <LockOpenIcon sx={{ fontSize: 15, color: 'text.disabled' }} />
+              )}
+            </IconButton>
+          </span>
+        </Tooltip>
+      )}
     </Stack>
   )
 }
@@ -568,17 +757,24 @@ export default function LevelPlanTable({
   result,
   onTogglePin,
   onSwapClassLevels,
-  onSelectMilestoneLevel,
   onMoveFeatToSlot,
   onSwapFeatSlots,
   onClearClassPins,
   onClearFeatPins,
+  onEditProgress,
+  onClearProgress,
   onCopyShareUrl,
   showFeatsColumn = false,
 }: LevelPlanTableProps) {
   const [copiedMd, setCopiedMd] = useState(false)
   const [copiedUrl, setCopiedUrl] = useState(false)
   const [showAbilities, setShowAbilities] = useState(false)
+  const [skillsLayout, setSkillsLayout] = useState<'columns' | 'rows'>('columns')
+  const [hoveredCol, setHoveredCol] = useState<number | null>(null)
+  const [collapsedRanges, setCollapsedRanges] = useState<LevelRange[]>([])
+  const [collapseAnchor, setCollapseAnchor] = useState<HTMLElement | null>(null)
+  const [rangeStart, setRangeStart] = useState<number>(1)
+  const [rangeEnd, setRangeEnd] = useState<number>(10)
   const mdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const urlTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [draggingFeat, setDraggingFeat] = useState<{
@@ -592,7 +788,12 @@ export default function LevelPlanTable({
     classLevel: number
     swapMap: Map<number, ClassSwapEvaluation>
   } | null>(null)
-  const [hoveredStatus, setHoveredStatus] = useState<{ allowed: boolean; reason: string } | null>(null)
+  const draggingFeatRef = useRef(draggingFeat)
+  const draggingClassRef = useRef(draggingClass)
+  const [hoveredStatus, setHoveredStatus] = useState<{
+    status: 'ok' | 'warn' | 'error'
+    reason: string
+  } | null>(null)
 
   useEffect(() => {
     return () => {
@@ -607,8 +808,8 @@ export default function LevelPlanTable({
   )
 
   const skillIds: SkillId[] = useMemo(
-    () => getSortedSkillIds(config.skillPriorities),
-    [config.skillPriorities],
+    () => getSortedSkillIds(config.skillPriorities, config.classSplit),
+    [config.skillPriorities, config.classSplit],
   )
   const forcedL1 = RACE_MAP[config.raceId].forcedLevel1ClassId
   const showSpare = result.totalSparePoints > 0
@@ -623,17 +824,105 @@ export default function LevelPlanTable({
     })
     return set
   }, [config.requiredFeats])
+  const pinnedTakenIndices = useMemo(() => {
+    const set = new Set<number>()
+    const pins = config.currentProgress?.takenFeatPins
+    if (pins) {
+      pins.forEach((p, idx) => {
+        if (p !== null) set.add(idx)
+      })
+    }
+    return set
+  }, [config.currentProgress])
+  const totalPinnedFeats = pinnedReqIndices.size + pinnedTakenIndices.size
   const isAssignedFeatPinned = (feat?: AssignedFeat) =>
-    Boolean(feat && feat.reqIndex !== undefined && pinnedReqIndices.has(feat.reqIndex))
-  const hasUserClassPins = useMemo(
+    Boolean(
+      feat &&
+        ((feat.reqIndex !== undefined && pinnedReqIndices.has(feat.reqIndex)) ||
+          (feat.takenIndex !== undefined && pinnedTakenIndices.has(feat.takenIndex))),
+    )
+  const userClassPinCount = useMemo(
     () =>
-      Object.entries(config.pinnedLevels).some(
+      Object.entries(config.pinnedLevels).filter(
         ([lv, cls]) => cls !== undefined && !(Number(lv) === 1 && forcedL1 && cls === forcedL1),
-      ),
+      ).length,
     [config.pinnedLevels, forcedL1],
   )
+  const currentProgress = config.currentProgress
+  const takenSummaryLabel = useMemo(() => {
+    if (!currentProgress) return ''
+    return config.classSplit
+      .filter((e) => (currentProgress.takenClassLevels[e.classId] ?? 0) > 0)
+      .map((e) => `${currentProgress.takenClassLevels[e.classId]} ${CLASS_MAP[e.classId].shortName}`)
+      .join(' / ')
+  }, [config.classSplit, currentProgress])
+
+  const handleHeaderMouseMove = (e: MouseEvent<HTMLTableSectionElement>) => {
+    if (draggingFeatRef.current || draggingClassRef.current) return
+    const target = e.target
+    if (!(target instanceof Node) || !e.currentTarget.contains(target)) return
+    const th = target instanceof Element ? target.closest('th') : null
+    if (!th) {
+      if (hoveredCol !== null) setHoveredCol(null)
+      return
+    }
+    const colIdx = th.cellIndex + 1
+    if (skillsLayout === 'rows' && colIdx === 1) {
+      if (hoveredCol !== null) setHoveredCol(null)
+      return
+    }
+    if (hoveredCol !== colIdx) setHoveredCol(colIdx)
+  }
+
+  const timelineSegments = useMemo(
+    () => buildTimelineSegments(result.rows, collapsedRanges),
+    [result.rows, collapsedRanges],
+  )
+  const visibleRowCount = useMemo(
+    () => timelineSegments.filter((s) => s.kind === 'row').length,
+    [timelineSegments],
+  )
+  const collapsedColCount = timelineSegments.length - visibleRowCount
+
+  const handleCollapseRange = (start: number, end: number) => {
+    setHoveredCol(null)
+    setCollapsedRanges((prev) => mergeLevelRanges([...prev, { start, end }]))
+  }
+
+  const handleExpandRange = (target: LevelRange) => {
+    setHoveredCol(null)
+    setCollapsedRanges((prev) =>
+      prev.filter((r) => !(r.start === target.start && r.end === target.end)),
+    )
+  }
+
+  const handleTogglePresetRange = (start: number, end: number) => {
+    setHoveredCol(null)
+    if (isRangeFullyCollapsed(collapsedRanges, start, end)) {
+      setCollapsedRanges((prev) => subtractLevelRange(prev, start, end))
+    } else {
+      setCollapsedRanges((prev) => mergeLevelRanges([...prev, { start, end }]))
+    }
+  }
+
+  const handleExpandAllRanges = () => {
+    setHoveredCol(null)
+    setCollapsedRanges([])
+  }
+
+  const colHoverSx =
+    hoveredCol !== null
+      ? {
+          [`& thead th:nth-child(${hoveredCol}), & tbody tr:not([data-collapsed-row="true"]) td:nth-child(${hoveredCol})`]:
+            {
+              backgroundImage:
+                'linear-gradient(rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.08))',
+            },
+        }
+      : undefined
 
   const handleDragStart = (event: DragStartEvent) => {
+    setHoveredCol(null)
     const data = event.active.data.current as
       | { kind?: 'feat'; feat?: AssignedFeat; slot?: FeatSlot }
       | { kind?: 'class'; level?: number; classId?: ClassId; classLevel?: number }
@@ -641,16 +930,22 @@ export default function LevelPlanTable({
     setHoveredStatus(null)
     if (data?.kind === 'feat' && data.feat && data.slot) {
       const dropMap = evaluateAllFeatSlotDrops(data.feat, data.slot, result.rows, config, featMap)
-      setDraggingFeat({ feat: data.feat, slot: data.slot, dropMap })
+      const nextFeat = { feat: data.feat, slot: data.slot, dropMap }
+      draggingFeatRef.current = nextFeat
+      draggingClassRef.current = null
+      setDraggingFeat(nextFeat)
       setDraggingClass(null)
     } else if (data?.kind === 'class' && data.level && data.classId && data.classLevel) {
       const swapMap = evaluateClassLevelSwaps(data.level, result, config, assignFeatsToSequence)
-      setDraggingClass({
+      const nextClass = {
         level: data.level,
         classId: data.classId,
         classLevel: data.classLevel,
         swapMap,
-      })
+      }
+      draggingClassRef.current = nextClass
+      draggingFeatRef.current = null
+      setDraggingClass(nextClass)
       setDraggingFeat(null)
     }
   }
@@ -661,34 +956,41 @@ export default function LevelPlanTable({
       | { kind?: 'class_slot'; level?: number }
       | undefined
 
-    let next: { allowed: boolean; reason: string } | null = null
-    if (draggingFeat && overData?.kind === 'feat_slot' && overData.slot) {
-      const ev = draggingFeat.dropMap.get(`${overData.slot.level}:${overData.slot.slotIndex}`)
+    const activeFeat = draggingFeatRef.current ?? draggingFeat
+    const activeClass = draggingClassRef.current ?? draggingClass
+    let next: { status: 'ok' | 'warn' | 'error'; reason: string } | null = null
+    if (activeFeat && overData?.kind === 'feat_slot' && overData.slot) {
+      const ev = activeFeat.dropMap.get(`${overData.slot.level}:${overData.slot.slotIndex}`)
       if (ev && ev.mode !== 'self') {
-        next = { allowed: ev.allowed, reason: ev.reason }
+        next = { status: ev.allowed ? 'ok' : 'error', reason: ev.reason }
       }
-    } else if (draggingClass && overData?.kind === 'class_slot' && overData.level) {
-      const ev = draggingClass.swapMap.get(overData.level)
+    } else if (activeClass && overData?.kind === 'class_slot' && overData.level) {
+      const ev = activeClass.swapMap.get(overData.level)
       if (ev && ev.mode !== 'self' && ev.mode !== 'same_class') {
-        next = { allowed: ev.allowed, reason: ev.reason }
+        next = {
+          status: ev.mode === 'swap_warn' ? 'warn' : ev.allowed ? 'ok' : 'error',
+          reason: ev.reason,
+        }
       }
     }
 
     setHoveredStatus((prev) => {
       if (prev === next) return prev
-      if (prev && next && prev.allowed === next.allowed && prev.reason === next.reason) return prev
+      if (prev && next && prev.status === next.status && prev.reason === next.reason) return prev
       return next
     })
   }
 
   const handleDragEnd = (event: DragEndEvent) => {
-    const activeFeat = draggingFeat
-    const activeClass = draggingClass
+    const activeFeat = draggingFeatRef.current ?? draggingFeat
+    const activeClass = draggingClassRef.current ?? draggingClass
     const overData = event.over?.data.current as
       | { kind?: 'feat_slot'; slot?: FeatSlot; assignedFeat?: AssignedFeat }
       | { kind?: 'class_slot'; level?: number }
       | undefined
 
+    draggingFeatRef.current = null
+    draggingClassRef.current = null
     setDraggingFeat(null)
     setDraggingClass(null)
     setHoveredStatus(null)
@@ -702,12 +1004,14 @@ export default function LevelPlanTable({
           {
             featId: activeFeat.feat.featId,
             reqIndex: activeFeat.feat.reqIndex,
+            takenIndex: activeFeat.feat.takenIndex,
             level: activeFeat.slot.level,
             slotIndex: activeFeat.slot.slotIndex,
           },
           {
             featId: overData.assignedFeat.featId,
             reqIndex: overData.assignedFeat.reqIndex,
+            takenIndex: overData.assignedFeat.takenIndex,
             level: overData.slot.level,
             slotIndex: overData.slot.slotIndex,
           },
@@ -720,6 +1024,7 @@ export default function LevelPlanTable({
           activeFeat.feat.reqIndex,
           overData.slot.level,
           overData.slot.slotIndex,
+          activeFeat.feat.takenIndex,
         )
       }
       return
@@ -727,12 +1032,13 @@ export default function LevelPlanTable({
 
     if (activeClass && overData?.kind === 'class_slot' && overData.level) {
       const ev = activeClass.swapMap.get(overData.level)
-      if (ev?.allowed && ev.mode === 'swap' && ev.swappedSeq) {
+      if (ev?.allowed && (ev.mode === 'swap' || ev.mode === 'swap_warn') && ev.swappedSeq) {
         onSwapClassLevels?.(
           activeClass.level,
           overData.level,
           ev.swappedSeq,
           ev.adjustedRequiredFeats,
+          ev.adjustedTakenFeatPins,
         )
       }
     }
@@ -773,29 +1079,31 @@ export default function LevelPlanTable({
             Optimization Result
           </Typography>
           <Stack direction="row" useFlexGap flexWrap="wrap" gap={1}>
-            {hasUserClassPins && onClearClassPins && (
-              <Button
-                size="small"
-                variant="outlined"
-                color="info"
-                startIcon={<LockOpenIcon />}
-                onClick={onClearClassPins}
-                sx={{ textTransform: 'none' }}
-              >
-                Clear Class Pins
-              </Button>
+            {userClassPinCount > 0 && onClearClassPins && (
+              <Tooltip title="Clear all manual class pins">
+                <Chip
+                  size="small"
+                  color="info"
+                  variant="outlined"
+                  icon={<LockIcon sx={{ fontSize: 14 }} />}
+                  label={`${userClassPinCount} Class Pin${userClassPinCount === 1 ? '' : 's'}`}
+                  onDelete={onClearClassPins}
+                  sx={{ height: 28, fontSize: '0.73rem', fontWeight: 600 }}
+                />
+              </Tooltip>
             )}
-            {pinnedReqIndices.size > 0 && onClearFeatPins && (
-              <Button
-                size="small"
-                variant="outlined"
-                color="warning"
-                startIcon={<LockOpenIcon />}
-                onClick={onClearFeatPins}
-                sx={{ textTransform: 'none' }}
-              >
-                Clear Feat Pins
-              </Button>
+            {totalPinnedFeats > 0 && onClearFeatPins && (
+              <Tooltip title="Clear all manual feat pins">
+                <Chip
+                  size="small"
+                  color="warning"
+                  variant="outlined"
+                  icon={<LockIcon sx={{ fontSize: 14 }} />}
+                  label={`${totalPinnedFeats} Feat Pin${totalPinnedFeats === 1 ? '' : 's'}`}
+                  onDelete={onClearFeatPins}
+                  sx={{ height: 28, fontSize: '0.73rem', fontWeight: 600 }}
+                />
+              </Tooltip>
             )}
           </Stack>
         </Stack>
@@ -818,6 +1126,8 @@ export default function LevelPlanTable({
       onDragOver={handleDragOver}
       onDragEnd={handleDragEnd}
       onDragCancel={() => {
+        draggingFeatRef.current = null
+        draggingClassRef.current = null
         setDraggingFeat(null)
         setDraggingClass(null)
         setHoveredStatus(null)
@@ -840,16 +1150,27 @@ export default function LevelPlanTable({
               Optimized 1–20 Leveling Plan
             </Typography>
             <Typography variant="caption" color="text.secondary">
-              {result.totalPointsGranted} total skill pts · {result.totalEffectiveRanks} effective ranks ·
-              Final BAB +{result.finalBab}
-              {result.milestoneReachedLevel !== undefined && config.milestone
-                ? ` · ${CLASS_MAP[config.milestone.classId].shortName} ${config.milestone.classLevel} at Lv ${result.milestoneReachedLevel}`
-                : ''}
+              {currentProgress
+                ? `${result.totalPointsGranted} remaining skill pts (Lv ${currentProgress.currentLevel + 1}–20)`
+                : `${result.totalPointsGranted} total skill pts`}{' '}
+              · {result.totalEffectiveRanks} effective ranks · Final BAB +{result.finalBab}
               {` · Solved in ${result.elapsedMs} ms (${result.solverMode === 'exact' ? 'Exact' : 'Beam+Swap'})`}
             </Typography>
           </Box>
 
-          <Stack direction="row" useFlexGap flexWrap="wrap" gap={1}>
+          <Stack direction="row" useFlexGap flexWrap="wrap" alignItems="center" gap={1}>
+            {currentProgress && (
+              <Chip
+                size="small"
+                color="secondary"
+                variant="outlined"
+                icon={<LockIcon sx={{ fontSize: 14 }} />}
+                label={`Resuming from Lv ${currentProgress.currentLevel} (${takenSummaryLabel})`}
+                onClick={onEditProgress}
+                onDelete={onClearProgress}
+                sx={{ height: 28, fontSize: '0.73rem', fontWeight: 600 }}
+              />
+            )}
             <Button
               size="small"
               variant="outlined"
@@ -904,77 +1225,6 @@ export default function LevelPlanTable({
         </Stack>
       </Paper>
 
-      {/* Milestone Rush Trade-off Table */}
-      {result.milestoneTradeoffs && result.milestoneTradeoffs.length > 1 && config.milestone && (
-        <Paper sx={{ p: 2 }}>
-          <Stack direction="row" alignItems="center" gap={0.75} sx={{ mb: 1 }}>
-            <ClassIcon classId={config.milestone.classId} size={24} />
-            <Typography variant="subtitle2" fontWeight="bold">
-              Milestone Trade-Offs: Reaching {CLASS_MAP[config.milestone.classId].name}{' '}
-              {config.milestone.classLevel} Earlier
-            </Typography>
-          </Stack>
-          <TableContainer sx={{ overflowX: 'auto' }}>
-            <Table size="small" sx={{ minWidth: 640 }}>
-              <TableHead>
-                <TableRow>
-                  <TableCell sx={{ fontWeight: 700 }}>
-                    {CLASS_MAP[config.milestone.classId].shortName} {config.milestone.classLevel} At
-                  </TableCell>
-                  {skillIds.map((sid) => (
-                    <TableCell key={sid} align="center" sx={{ fontWeight: 700 }}>
-                      <Stack direction="row" alignItems="center" justifyContent="center" gap={0.5}>
-                        <SkillIcon skillId={sid} size={20} />
-                        <span>{SKILL_MAP[sid].shortName}</span>
-                      </Stack>
-                    </TableCell>
-                  ))}
-                  <TableCell align="center" sx={{ fontWeight: 700 }}>
-                    Effective
-                  </TableCell>
-                  <TableCell align="right" sx={{ fontWeight: 700 }}>
-                    Action
-                  </TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {result.milestoneTradeoffs.map((row) => {
-                  const isCurrent = result.milestoneReachedLevel === row.milestoneLevel
-                  return (
-                    <TableRow key={row.milestoneLevel} selected={isCurrent}>
-                      <TableCell sx={{ fontWeight: 600 }}>Level {row.milestoneLevel}</TableCell>
-                      {skillIds.map((sid) => {
-                        const s = row.summaries.find((x) => x.skillId === sid)
-                        return (
-                          <TableCell key={sid} align="center">
-                            {row.feasible && s ? s.achievedEffective : '—'}
-                          </TableCell>
-                        )
-                      })}
-                      <TableCell align="center" sx={{ fontWeight: 600 }}>
-                        {row.feasible ? row.totalEffectiveRanks : 'Infeasible'}
-                      </TableCell>
-                      <TableCell align="right">
-                        {row.feasible && onSelectMilestoneLevel && (
-                          <Button
-                            size="small"
-                            variant={isCurrent ? 'contained' : 'text'}
-                            onClick={() => onSelectMilestoneLevel(row.milestoneLevel)}
-                            sx={{ textTransform: 'none', minWidth: 64 }}
-                          >
-                            {isCurrent ? 'Active' : 'Use'}
-                          </Button>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  )
-                })}
-              </TableBody>
-            </Table>
-          </TableContainer>
-        </Paper>
-      )}
-
       {/* Main Level 1–20 Table */}
       <Paper sx={{ p: 2 }}>
         <Stack
@@ -983,78 +1233,357 @@ export default function LevelPlanTable({
           flexWrap="wrap"
           alignItems="center"
           justifyContent="space-between"
-          gap={1}
-          sx={{ mb: 1.25 }}
+          gap={1.25}
+          sx={{ mb: 1 }}
         >
-          <Box>
-            <Typography variant="subtitle2" fontWeight="bold">
-              1–20 Leveling Timeline
-            </Typography>
-            <Typography variant="caption" color="text.secondary">
-              Drag classes or feats to customize order (only valid skill- &amp; feat-preserving swaps allowed) · Lock icon pins a class · Green = class skill / available · Amber = cross-class · Green corner dot = capped at level.
-            </Typography>
-          </Box>
+          <Typography variant="subtitle2" fontWeight="bold">
+            1–20 Leveling Timeline
+          </Typography>
+
           <Stack direction="row" useFlexGap flexWrap="wrap" alignItems="center" gap={1}>
-            {(draggingFeat || draggingClass) && (
-              <>
+            {userClassPinCount > 0 && onClearClassPins && (
+              <Tooltip title="Clear all manual class pins">
                 <Chip
                   size="small"
+                  color="info"
                   variant="outlined"
-                  color="success"
-                  label="Green = Available"
-                  sx={{ height: 24, fontSize: '0.7rem', fontWeight: 600 }}
+                  icon={<LockIcon sx={{ fontSize: 14 }} />}
+                  label={`${userClassPinCount} Class Pin${userClassPinCount === 1 ? '' : 's'}`}
+                  onDelete={onClearClassPins}
+                  sx={{ height: 28, fontSize: '0.73rem', fontWeight: 600 }}
                 />
-                <Chip
-                  size="small"
-                  variant="outlined"
-                  color="error"
-                  label="Red = Unavailable"
-                  sx={{ height: 24, fontSize: '0.7rem', fontWeight: 600 }}
-                />
-              </>
+              </Tooltip>
             )}
-            <Button
+            {totalPinnedFeats > 0 && onClearFeatPins && (
+              <Tooltip title="Clear all manual feat pins">
+                <Chip
+                  size="small"
+                  color="warning"
+                  variant="outlined"
+                  icon={<LockIcon sx={{ fontSize: 14 }} />}
+                  label={`${totalPinnedFeats} Feat Pin${totalPinnedFeats === 1 ? '' : 's'}`}
+                  onDelete={onClearFeatPins}
+                  sx={{ height: 28, fontSize: '0.73rem', fontWeight: 600 }}
+                />
+              </Tooltip>
+            )}
+            {collapsedRanges.map((r) => (
+              <Tooltip key={`chip-col-${r.start}-${r.end}`} title={`Expand ${formatLevelRange(r)}`}>
+                <Chip
+                  size="small"
+                  color="secondary"
+                  variant="outlined"
+                  icon={<UnfoldMoreIcon sx={{ fontSize: 14 }} />}
+                  label={formatLevelRange(r)}
+                  onClick={() => handleExpandRange(r)}
+                  onDelete={() => handleExpandRange(r)}
+                  sx={{ height: 28, fontSize: '0.73rem', fontWeight: 600 }}
+                />
+              </Tooltip>
+            ))}
+
+            <ToggleButton
               size="small"
-              variant="outlined"
-              startIcon={showAbilities ? <ExpandLessIcon /> : <ExpandMoreIcon />}
-              aria-expanded={showAbilities}
+              value="collapse"
+              selected={collapsedRanges.length > 0 || Boolean(collapseAnchor)}
+              color="primary"
+              aria-haspopup="true"
+              aria-expanded={Boolean(collapseAnchor)}
+              aria-controls={collapseAnchor ? 'tr-collapse-ranges-popover' : undefined}
+              onClick={(e) => setCollapseAnchor(e.currentTarget)}
+              sx={VIEW_TOGGLE_BTN_SX}
+            >
+              <Tooltip title="Collapse or expand specific level ranges">
+                <Stack component="span" direction="row" alignItems="center" gap={0.5}>
+                  <UnfoldLessIcon sx={{ fontSize: 16 }} />
+                  <span>
+                    {collapsedRanges.length > 0 ? `Collapse (${collapsedRanges.length})` : 'Collapse'}
+                  </span>
+                </Stack>
+              </Tooltip>
+            </ToggleButton>
+            <Popover
+              id="tr-collapse-ranges-popover"
+              open={Boolean(collapseAnchor)}
+              anchorEl={collapseAnchor}
+              onClose={() => setCollapseAnchor(null)}
+              anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+              transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+            >
+              <Stack spacing={1.5} sx={{ p: 1.75, width: 290 }}>
+                <Typography variant="subtitle2" fontWeight={700}>
+                  Collapse Level Ranges
+                </Typography>
+
+                <Box>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.75 }}>
+                    Quick ranges
+                  </Typography>
+                  <Stack direction="row" useFlexGap flexWrap="wrap" gap={0.6}>
+                    {currentProgress && (
+                      <Chip
+                        size="small"
+                        clickable
+                        color={
+                          isRangeFullyCollapsed(collapsedRanges, 1, currentProgress.currentLevel)
+                            ? 'secondary'
+                            : 'default'
+                        }
+                        variant={
+                          isRangeFullyCollapsed(collapsedRanges, 1, currentProgress.currentLevel)
+                            ? 'filled'
+                            : 'outlined'
+                        }
+                        label={`Completed (Lv 1–${currentProgress.currentLevel})`}
+                        onClick={() => handleTogglePresetRange(1, currentProgress.currentLevel)}
+                      />
+                    )}
+                    {(
+                      [
+                        [1, 5],
+                        [1, 10],
+                        [6, 15],
+                        [11, 19],
+                      ] as const
+                    ).map(([s, e]) => {
+                      const active = isRangeFullyCollapsed(collapsedRanges, s, e)
+                      return (
+                        <Chip
+                          key={`preset-${s}-${e}`}
+                          size="small"
+                          clickable
+                          color={active ? 'primary' : 'default'}
+                          variant={active ? 'filled' : 'outlined'}
+                          label={`Lv ${s}–${e}`}
+                          onClick={() => handleTogglePresetRange(s, e)}
+                        />
+                      )
+                    })}
+                  </Stack>
+                </Box>
+
+                <Divider />
+
+                <Box>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.75 }}>
+                    Custom range
+                  </Typography>
+                  <Stack direction="row" alignItems="center" gap={0.75}>
+                    <FormControl size="small" sx={{ flex: 1 }}>
+                      <InputLabel id="tr-collapse-from-label">From</InputLabel>
+                      <Select
+                        labelId="tr-collapse-from-label"
+                        label="From"
+                        value={rangeStart}
+                        onChange={(e) => {
+                          const next = Number(e.target.value)
+                          setRangeStart(next)
+                          if (next > rangeEnd) setRangeEnd(next)
+                        }}
+                      >
+                        {LEVEL_NUMBERS.map((lv) => (
+                          <MenuItem key={lv} value={lv}>
+                            Lv {lv}
+                          </MenuItem>
+                        ))}
+                      </Select>
+                    </FormControl>
+                    <FormControl size="small" sx={{ flex: 1 }}>
+                      <InputLabel id="tr-collapse-to-label">To</InputLabel>
+                      <Select
+                        labelId="tr-collapse-to-label"
+                        label="To"
+                        value={rangeEnd}
+                        onChange={(e) => {
+                          const next = Number(e.target.value)
+                          setRangeEnd(next)
+                          if (next < rangeStart) setRangeStart(next)
+                        }}
+                      >
+                        {LEVEL_NUMBERS.map((lv) => (
+                          <MenuItem key={lv} value={lv}>
+                            Lv {lv}
+                          </MenuItem>
+                        ))}
+                      </Select>
+                    </FormControl>
+                    <Button
+                      size="small"
+                      variant="contained"
+                      onClick={() => handleCollapseRange(rangeStart, rangeEnd)}
+                      sx={{ textTransform: 'none', minWidth: 74 }}
+                    >
+                      Hide
+                    </Button>
+                  </Stack>
+                </Box>
+
+                {collapsedRanges.length > 0 && (
+                  <>
+                    <Divider />
+                    <Stack direction="row" alignItems="center" justifyContent="space-between" gap={1}>
+                      <Typography variant="caption" color="text.secondary">
+                        Hidden ({collapsedRanges.reduce((acc, r) => acc + (r.end - r.start + 1), 0)} lvs)
+                      </Typography>
+                      <Button
+                        size="small"
+                        variant="text"
+                        onClick={handleExpandAllRanges}
+                        sx={{ textTransform: 'none', py: 0, minHeight: 24 }}
+                      >
+                        Expand All
+                      </Button>
+                    </Stack>
+                  </>
+                )}
+              </Stack>
+            </Popover>
+
+            <ToggleButtonGroup
+              size="small"
+              exclusive
+              value={skillsLayout}
+              onChange={(_, next: 'columns' | 'rows' | null) => {
+                if (next) {
+                  setHoveredCol(null)
+                  setSkillsLayout(next)
+                }
+              }}
+              aria-label="Timeline orientation"
+            >
+              <ToggleButton value="columns" sx={VIEW_TOGGLE_BTN_SX}>
+                <Tooltip title="Skills as columns (Levels 1–20 down)">
+                  <Stack component="span" direction="row" alignItems="center" gap={0.5}>
+                    <ViewColumnIcon sx={{ fontSize: 16 }} />
+                    <span>Cols</span>
+                  </Stack>
+                </Tooltip>
+              </ToggleButton>
+              <ToggleButton value="rows" sx={VIEW_TOGGLE_BTN_SX}>
+                <Tooltip title="Skills as rows (Levels 1–20 across)">
+                  <Stack component="span" direction="row" alignItems="center" gap={0.5}>
+                    <TableRowsIcon sx={{ fontSize: 16 }} />
+                    <span>Rows</span>
+                  </Stack>
+                </Tooltip>
+              </ToggleButton>
+            </ToggleButtonGroup>
+
+            <ToggleButton
+              size="small"
+              value="abilities"
+              selected={showAbilities}
+              color="primary"
               aria-pressed={showAbilities}
               aria-controls="tr-leveling-timeline-table"
-              onClick={() => setShowAbilities((v) => !v)}
-              sx={{ textTransform: 'none' }}
+              onChange={() => {
+                setHoveredCol(null)
+                setShowAbilities((v) => !v)
+              }}
+              sx={VIEW_TOGGLE_BTN_SX}
             >
-              {showAbilities ? 'Hide Abilities (6)' : 'Show Abilities (6)'}
-            </Button>
-            {hasUserClassPins && onClearClassPins && (
-              <Button
-                size="small"
-                variant="outlined"
-                color="info"
-                startIcon={<LockOpenIcon />}
-                onClick={onClearClassPins}
-                sx={{ textTransform: 'none' }}
-              >
-                Clear Class Pins
-              </Button>
-            )}
-            {pinnedReqIndices.size > 0 && onClearFeatPins && (
-              <Button
-                size="small"
-                variant="outlined"
-                color="warning"
-                startIcon={<LockOpenIcon />}
-                onClick={onClearFeatPins}
-                sx={{ textTransform: 'none' }}
-              >
-                Clear Feat Pins
-              </Button>
-            )}
+              <Tooltip title={showAbilities ? 'Collapse to INT only' : 'Show all 6 ability scores (STR–CHA)'}>
+                <Stack component="span" direction="row" alignItems="center" gap={0.5}>
+                  <TuneIcon sx={{ fontSize: 15 }} />
+                  <span>6 Stats</span>
+                </Stack>
+              </Tooltip>
+            </ToggleButton>
           </Stack>
         </Stack>
 
+        {/* Legend / Active Drag Feedback Strip */}
+        <Stack
+          direction="row"
+          useFlexGap
+          flexWrap="wrap"
+          alignItems="center"
+          gap={1.25}
+          sx={{ mb: 1.25 }}
+        >
+          {draggingClass ? (
+            <>
+              <Chip
+                size="small"
+                variant="outlined"
+                color="success"
+                label="Green = Keeps Skills"
+                sx={{ height: 22, fontSize: '0.7rem', fontWeight: 600 }}
+              />
+              <Chip
+                size="small"
+                variant="outlined"
+                color="warning"
+                label="Amber = Skill Trade-off"
+                sx={{ height: 22, fontSize: '0.7rem', fontWeight: 600 }}
+              />
+              <Chip
+                size="small"
+                variant="outlined"
+                color="error"
+                label="Red = Invalid"
+                sx={{ height: 22, fontSize: '0.7rem', fontWeight: 600 }}
+              />
+            </>
+          ) : draggingFeat ? (
+            <>
+              <Chip
+                size="small"
+                variant="outlined"
+                color="success"
+                label="Green = Available"
+                sx={{ height: 22, fontSize: '0.7rem', fontWeight: 600 }}
+              />
+              <Chip
+                size="small"
+                variant="outlined"
+                color="error"
+                label="Red = Unavailable"
+                sx={{ height: 22, fontSize: '0.7rem', fontWeight: 600 }}
+              />
+            </>
+          ) : (
+            <>
+              <Stack direction="row" alignItems="center" gap={0.5}>
+                <Box sx={{ width: 9, height: 9, borderRadius: 0.5, bgcolor: 'rgba(76, 175, 80, 0.45)' }} />
+                <Typography variant="caption" color="text.secondary">
+                  Class skill
+                </Typography>
+              </Stack>
+              <Stack direction="row" alignItems="center" gap={0.5}>
+                <Box sx={{ width: 9, height: 9, borderRadius: 0.5, bgcolor: 'rgba(255, 167, 38, 0.45)' }} />
+                <Typography variant="caption" color="text.secondary">
+                  Cross-class
+                </Typography>
+              </Stack>
+              <Stack direction="row" alignItems="center" gap={0.5}>
+                <Typography variant="caption" fontWeight={800} color="success.main" sx={{ fontSize: '0.65rem' }}>
+                  MAX
+                </Typography>
+                <Typography variant="caption" color="text.secondary">
+                  Level cap
+                </Typography>
+              </Stack>
+              <Typography variant="caption" color="text.secondary">
+                · Drag classes{skillsLayout === 'columns' ? ' or feats' : ''} to customize · Lock to pin
+                {skillsLayout === 'rows' && displayFeats ? ' · Hover Lv headers for feats' : ''}
+              </Typography>
+            </>
+          )}
+        </Stack>
+
         <TableContainer sx={{ overflowX: 'auto' }}>
-          <Table id="tr-leveling-timeline-table" size="small" sx={{ minWidth: 780 }}>
-            <TableHead sx={{ bgcolor: 'rgba(255, 255, 255, 0.03)' }}>
+          {skillsLayout === 'columns' ? (
+          <Table
+            id="tr-leveling-timeline-table"
+            size="small"
+            sx={{ minWidth: 680, ...(colHoverSx ?? {}) }}
+          >
+            <TableHead
+              onMouseMove={handleHeaderMouseMove}
+              onMouseLeave={() => setHoveredCol(null)}
+              sx={{ bgcolor: 'rgba(255, 255, 255, 0.03)' }}
+            >
               <TableRow>
                 <TableCell sx={{ fontWeight: 700, width: 48, whiteSpace: 'nowrap' }}>Lv</TableCell>
                 <TableCell sx={{ fontWeight: 700, minWidth: 145, whiteSpace: 'nowrap' }}>Class</TableCell>
@@ -1063,24 +1592,49 @@ export default function LevelPlanTable({
                 </TableCell>
                 {showAbilities ? (
                   ABILITY_IDS.map((ab) => (
-                    <TableCell key={ab} align="center" sx={{ fontWeight: 700, width: 78, whiteSpace: 'nowrap' }}>
-                      {ABILITY_LABELS[ab]}
+                    <TableCell
+                      key={ab}
+                      align="center"
+                      sx={{ fontWeight: 700, width: 66, px: 0.5, py: 0.65, whiteSpace: 'nowrap' }}
+                    >
+                      <Stack direction="column" alignItems="center" justifyContent="center" gap={0.25}>
+                        <AbilityIcon abilityId={ab} size={18} />
+                        <Typography component="span" sx={{ fontSize: '0.68rem', fontWeight: 700, lineHeight: 1.1 }}>
+                          {ABILITY_LABELS[ab]}
+                        </Typography>
+                      </Stack>
                     </TableCell>
                   ))
                 ) : (
-                  <TableCell align="center" sx={{ fontWeight: 700, width: 88, whiteSpace: 'nowrap' }}>
-                    INT
+                  <TableCell
+                    align="center"
+                    sx={{ fontWeight: 700, width: 72, px: 0.5, py: 0.65, whiteSpace: 'nowrap' }}
+                  >
+                    <Stack direction="column" alignItems="center" justifyContent="center" gap={0.25}>
+                      <AbilityIcon abilityId="int" size={18} />
+                      <Typography component="span" sx={{ fontSize: '0.68rem', fontWeight: 700, lineHeight: 1.1 }}>
+                        INT
+                      </Typography>
+                    </Stack>
                   </TableCell>
                 )}
                 <TableCell align="center" sx={{ fontWeight: 700, width: 52, whiteSpace: 'nowrap' }}>
                   Pts
                 </TableCell>
                 {skillIds.map((sid) => (
-                  <TableCell key={sid} align="center" sx={{ fontWeight: 700, minWidth: 86, whiteSpace: 'nowrap' }}>
-                    <Stack direction="row" alignItems="center" justifyContent="center" gap={0.5}>
-                      <SkillIcon skillId={sid} size={20} />
-                      <span>{SKILL_MAP[sid].shortName}</span>
-                    </Stack>
+                  <TableCell
+                    key={sid}
+                    align="center"
+                    sx={{ fontWeight: 700, minWidth: 58, px: 0.5, py: 0.65, whiteSpace: 'nowrap' }}
+                  >
+                    <Tooltip title={SKILL_MAP[sid].name} arrow>
+                      <Stack direction="column" alignItems="center" justifyContent="center" gap={0.25}>
+                        <SkillIcon skillId={sid} size={20} />
+                        <Typography component="span" sx={{ fontSize: '0.68rem', fontWeight: 700, lineHeight: 1.1 }}>
+                          {SKILL_MAP[sid].shortName}
+                        </Typography>
+                      </Stack>
+                    </Tooltip>
                   </TableCell>
                 ))}
                 {showSpare && (
@@ -1094,29 +1648,137 @@ export default function LevelPlanTable({
               </TableRow>
             </TableHead>
             <TableBody>
-              {result.rows.map((row) => {
+              {timelineSegments.map((seg) => {
+                if (seg.kind === 'collapsed') {
+                  const totalCols =
+                    3 +
+                    (showAbilities ? ABILITY_IDS.length : 1) +
+                    1 +
+                    skillIds.length +
+                    (showSpare ? 1 : 0) +
+                    (displayFeats ? 1 : 0)
+                  const allCompleted =
+                    Boolean(currentProgress) && seg.rows.every((r) => Boolean(r.isCompleted))
+                  return (
+                    <TableRow
+                      key={`collapsed-${seg.range.start}-${seg.range.end}`}
+                      data-collapsed-row="true"
+                      hover
+                      onClick={() => handleExpandRange(seg.range)}
+                      sx={{
+                        cursor: 'pointer',
+                        bgcolor: allCompleted
+                          ? 'rgba(156, 39, 176, 0.05)'
+                          : 'rgba(255, 255, 255, 0.025)',
+                      }}
+                    >
+                      <TableCell
+                        colSpan={totalCols}
+                        sx={{
+                          py: 0.75,
+                          borderTop: '1px dashed rgba(255, 255, 255, 0.16)',
+                          borderBottom: '1px dashed rgba(255, 255, 255, 0.16)',
+                        }}
+                      >
+                        <Stack
+                          direction="row"
+                          alignItems="center"
+                          justifyContent="space-between"
+                          gap={1}
+                        >
+                          <Stack direction="row" useFlexGap flexWrap="wrap" alignItems="center" gap={1}>
+                            <UnfoldMoreIcon
+                              sx={{
+                                fontSize: 16,
+                                color: allCompleted ? 'secondary.light' : 'primary.light',
+                              }}
+                            />
+                            <Typography
+                              variant="caption"
+                              fontWeight={700}
+                              color={allCompleted ? 'secondary.light' : 'text.primary'}
+                            >
+                              {formatLevelRange(seg.range)} collapsed ({seg.rows.length} level
+                              {seg.rows.length === 1 ? '' : 's'})
+                            </Typography>
+                            <Typography variant="caption" color="text.secondary">
+                              {summarizeRangeClasses(seg.rows)}
+                            </Typography>
+                            {allCompleted && (
+                              <Chip
+                                size="small"
+                                color="secondary"
+                                variant="outlined"
+                                label="Completed"
+                                sx={{ height: 20, fontSize: '0.66rem' }}
+                              />
+                            )}
+                          </Stack>
+                          <Button
+                            size="small"
+                            variant="text"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              handleExpandRange(seg.range)
+                            }}
+                            sx={{ textTransform: 'none', py: 0, minHeight: 24 }}
+                          >
+                            Expand
+                          </Button>
+                        </Stack>
+                      </TableCell>
+                    </TableRow>
+                  )
+                }
+
+                const row = seg.row
+                const isCompleted = Boolean(row.isCompleted && currentProgress)
+                const isBoundary = Boolean(currentProgress && row.level === currentProgress.currentLevel)
                 const isPinned = Boolean(config.pinnedLevels[row.level]) || (row.level === 1 && Boolean(forcedL1))
                 const isForced = row.level === 1 && Boolean(forcedL1)
                 const isLv20 = row.level === 20
-                const selectableFeats = row.feats.filter((f) => !f.isAutoGranted)
-                const autoFeats = row.feats.filter((f) => f.isAutoGranted)
+                const selectableFeats = row.feats.filter((f) => !f.isAutoGranted && f.slotIndex >= 0)
+                const takenFeats = row.feats.filter((f) => f.isAlreadyTaken)
+                const overflowTakenFeats = takenFeats.filter((f) => f.slotIndex < 0)
+                const autoFeats = row.feats.filter((f) => f.isAutoGranted && !f.isAlreadyTaken)
                 const classSwapEval = draggingClass ? draggingClass.swapMap.get(row.level) ?? null : null
 
                 return (
                   <TableRow
                     key={row.level}
-                    hover
+                    hover={!isCompleted}
                     sx={
-                      isLv20
+                      isCompleted
                         ? {
-                            borderTop: '2px solid rgba(144, 202, 249, 0.35)',
-                            bgcolor: 'rgba(144, 202, 249, 0.04)',
+                            bgcolor: 'rgba(156, 39, 176, 0.06)',
+                            ...(isBoundary
+                              ? { borderBottom: '2px solid rgba(186, 104, 200, 0.45)' }
+                              : {}),
                           }
-                        : undefined
+                        : isLv20
+                          ? {
+                              borderTop: '2px solid rgba(144, 202, 249, 0.35)',
+                              bgcolor: 'rgba(144, 202, 249, 0.04)',
+                            }
+                          : undefined
                     }
                   >
-                    <TableCell sx={{ fontWeight: 700, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
-                      {row.level}
+                    <TableCell
+                      sx={{
+                        fontWeight: 700,
+                        whiteSpace: 'nowrap',
+                        fontVariantNumeric: 'tabular-nums',
+                        ...(isCompleted ? { color: 'secondary.light' } : {}),
+                      }}
+                    >
+                      {isCompleted ? (
+                        <Stack direction="row" alignItems="center" gap={0.4}>
+                          <LockIcon sx={{ fontSize: 13 }} />
+                          <span>{row.level}</span>
+                        </Stack>
+                      ) : (
+                        row.level
+                      )}
                     </TableCell>
                     <TableCell sx={{ whiteSpace: 'nowrap' }}>
                       <DroppableDraggableClassCell
@@ -1125,6 +1787,7 @@ export default function LevelPlanTable({
                         classLevel={row.classLevel}
                         isPinned={isPinned}
                         isForced={isForced}
+                        isCompleted={isCompleted}
                         isDraggingClass={Boolean(draggingClass)}
                         isDraggingFeat={Boolean(draggingFeat)}
                         swapEval={classSwapEval}
@@ -1135,176 +1798,71 @@ export default function LevelPlanTable({
                       +{row.bab}
                     </TableCell>
                     {showAbilities ? (
-                      ABILITY_IDS.map((ab) => {
-                        const score = getAbilityScoreAtLevel(config, ab, row.level)
-                        const isLevelUpPick =
-                          (LEVEL_UP_MILESTONES as readonly number[]).includes(row.level) &&
-                          config.levelUpAbilities[row.level as LevelUpMilestone] === ab
-                        const mod = getAbilityModifier(score)
-                        return (
-                          <TableCell
-                            key={ab}
-                            align="center"
-                            sx={{
-                              whiteSpace: 'nowrap',
-                              fontVariantNumeric: 'tabular-nums',
-                              fontWeight: isLevelUpPick ? 700 : 400,
-                              color: isLevelUpPick ? 'primary.light' : 'text.primary',
-                              bgcolor: isLevelUpPick ? 'rgba(144, 202, 249, 0.08)' : undefined,
-                            }}
-                          >
-                            {score} ({mod >= 0 ? `+${mod}` : mod})
-                            {isLevelUpPick && (
-                              <>
-                                <Box
-                                  component="span"
-                                  aria-hidden="true"
-                                  sx={{ ml: 0.4, fontSize: '0.65rem' }}
-                                  title="Level-up +1 stat increase"
-                                >
-                                  ▲
-                                </Box>
-                                <Box component="span" sx={VISUALLY_HIDDEN_SX}>
-                                  {' '}
-                                  (+1 level-up)
-                                </Box>
-                              </>
-                            )}
-                          </TableCell>
-                        )
-                      })
+                      ABILITY_IDS.map((ab) => (
+                        <AbilityScoreCell key={ab} config={config} ab={ab} level={row.level} />
+                      ))
                     ) : (
                       <TableCell align="center" sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
                         {row.effectiveInt} ({row.intMod >= 0 ? `+${row.intMod}` : row.intMod})
                       </TableCell>
                     )}
-                    <TableCell align="center" sx={{ fontWeight: 600, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
-                      {row.skillPointsGranted}
+                    <TableCell
+                      align="center"
+                      sx={{
+                        fontWeight: 600,
+                        whiteSpace: 'nowrap',
+                        fontVariantNumeric: 'tabular-nums',
+                        ...(isCompleted ? { color: 'text.disabled' } : {}),
+                      }}
+                    >
+                      {isCompleted ? '—' : row.skillPointsGranted}
                     </TableCell>
 
                     {skillIds.map((sid) => {
-                      const sp = row.skillSpends[sid]
-                      if (!sp) {
+                      if (isCompleted) {
+                        if (!isBoundary) {
+                          return (
+                            <TableCell
+                              key={sid}
+                              align="center"
+                              sx={{ color: 'text.disabled', px: 0.6, whiteSpace: 'nowrap' }}
+                            >
+                              —
+                            </TableCell>
+                          )
+                        }
+                        const sp = row.skillSpends[sid]
                         return (
-                          <TableCell key={sid} align="center">
-                            —
+                          <TableCell
+                            key={sid}
+                            align="center"
+                            sx={{
+                              fontWeight: 700,
+                              color: 'secondary.light',
+                              px: 0.6,
+                              whiteSpace: 'nowrap',
+                              fontVariantNumeric: 'tabular-nums',
+                            }}
+                          >
+                            <Tooltip title={`Current trained rank at Lv ${row.level} (Mid-TR baseline)`}>
+                              <span>{sp ? formatHalfRanks(sp.cumulativeHalf) : '0'}</span>
+                            </Tooltip>
                           </TableCell>
                         )
                       }
-                      const hasSpend = sp.pointsSpent > 0
-                      const maxEffAtLv = Math.floor(sp.capHalf / 2)
-                      const effAtLv = Math.floor(sp.cumulativeHalf / 2)
-                      const isAtLv20Max = isLv20 && maxEffAtLv > 0 && effAtLv >= maxEffAtLv
-                      const isAtLevelCap = !isLv20 && sp.capHalf > 0 && sp.cumulativeHalf >= sp.capHalf
-                      const belowCapHalf = Math.max(0, sp.capHalf - sp.cumulativeHalf)
-                      const bg = isAtLv20Max
-                        ? 'rgba(76, 175, 80, 0.22)'
-                        : !hasSpend
-                          ? undefined
-                          : sp.isClassSkillNow
-                            ? 'rgba(76, 175, 80, 0.14)'
-                            : 'rgba(255, 167, 38, 0.14)'
-
-                      return (
-                        <TableCell
-                          key={sid}
-                          align="center"
-                          sx={{
-                            position: 'relative',
-                            bgcolor: bg,
-                            px: 0.75,
-                            whiteSpace: 'nowrap',
-                            fontVariantNumeric: 'tabular-nums',
-                            ...(isAtLv20Max
-                              ? { boxShadow: 'inset 0 0 0 1px rgba(102, 187, 106, 0.55)' }
-                              : isAtLevelCap
-                                ? { boxShadow: 'inset 0 0 0 1px rgba(102, 187, 106, 0.36)' }
-                                : {}),
-                          }}
-                        >
-                          {isAtLevelCap && (
-                            <Box
-                              component="span"
-                              aria-hidden="true"
-                              sx={{
-                                position: 'absolute',
-                                top: 3,
-                                right: 3,
-                                width: 7,
-                                height: 7,
-                                borderRadius: '50%',
-                                bgcolor: 'success.main',
-                              }}
-                            />
-                          )}
-                          <Tooltip
-                            title={`${SKILL_MAP[sid].name} — Cap at Lv ${row.level}: ${formatHalfRanks(sp.capHalf)} (${sp.isClassSkillNow ? 'Class skill: 1 pt/rank' : 'Cross-class: 2 pts/rank'})${
-                              isAtLv20Max
-                                ? ` · At Lv 20 MAX (${maxEffAtLv})`
-                                : isAtLevelCap
-                                  ? ` · Capped at Lv ${row.level}`
-                                  : ` · ${formatHalfRanks(belowCapHalf)} below cap`
-                            }`}
-                          >
-                            <Box sx={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
-                              <Typography
-                                variant="body2"
-                                component="span"
-                                fontWeight={hasSpend || isAtLv20Max ? 700 : 400}
-                                color={isAtLv20Max ? 'success.light' : hasSpend ? 'text.primary' : 'text.secondary'}
-                              >
-                                {formatHalfRanks(sp.cumulativeHalf)}
-                              </Typography>
-                              {hasSpend && (
-                                <Typography
-                                  variant="caption"
-                                  component="span"
-                                  sx={{ ml: 0.4, color: sp.isClassSkillNow ? 'success.main' : 'warning.main' }}
-                                >
-                                  {sp.isClassSkillNow ? `+${sp.pointsSpent}` : `+${sp.pointsSpent}pt`}
-                                </Typography>
-                              )}
-                              {isAtLv20Max && (
-                                <Box
-                                  component="span"
-                                  sx={{
-                                    ml: 0.5,
-                                    px: 0.45,
-                                    py: 0.05,
-                                    borderRadius: 0.75,
-                                    bgcolor: 'success.main',
-                                    color: '#0a1f0c',
-                                    fontSize: '0.6rem',
-                                    fontWeight: 800,
-                                    letterSpacing: 0.3,
-                                    lineHeight: 1.2,
-                                  }}
-                                >
-                                  MAX
-                                </Box>
-                              )}
-                            </Box>
-                          </Tooltip>
-                          {isAtLevelCap && (
-                            <Box component="span" sx={VISUALLY_HIDDEN_SX}>
-                              {' '}
-                              (capped at level)
-                            </Box>
-                          )}
-                        </TableCell>
-                      )
+                      return <SkillSpendCell key={sid} sid={sid} row={row} isLv20={isLv20} />
                     })}
 
                     {showSpare && (
                       <TableCell
                         align="center"
                         sx={{
-                          color: row.sparePoints > 0 ? 'info.main' : 'text.disabled',
+                          color: !isCompleted && row.sparePoints > 0 ? 'info.main' : 'text.disabled',
                           whiteSpace: 'nowrap',
                           fontVariantNumeric: 'tabular-nums',
                         }}
                       >
-                        {row.sparePoints > 0 ? `+${row.sparePoints}` : '—'}
+                        {isCompleted ? '—' : row.sparePoints > 0 ? `+${row.sparePoints}` : '—'}
                       </TableCell>
                     )}
 
@@ -1331,6 +1889,32 @@ export default function LevelPlanTable({
                               />
                             )
                           })}
+                          {overflowTakenFeats.map((f, idx) => (
+                            <FeatTooltip
+                              key={`taken-overflow-${f.featId}-${idx}`}
+                              feat={featMap.get(f.featId)}
+                              featMap={featMap}
+                              disabled={Boolean(draggingFeat || draggingClass)}
+                              assignmentNote="Already taken (Mid-TR)"
+                            >
+                              <Chip
+                                size="small"
+                                color="secondary"
+                                variant="outlined"
+                                label={
+                                  <Stack component="span" direction="row" alignItems="center" gap={0.5}>
+                                    <FeatIcon
+                                      featId={f.featId}
+                                      category={featMap.get(f.featId)?.category}
+                                      size={18}
+                                    />
+                                    <span>{f.featName} (Taken)</span>
+                                  </Stack>
+                                }
+                                sx={{ height: 28, fontSize: '0.74rem' }}
+                              />
+                            </FeatTooltip>
+                          ))}
                           {autoFeats.map((f, idx) => (
                             <FeatTooltip
                               key={`auto-${f.featId}-${idx}`}
@@ -1364,6 +1948,595 @@ export default function LevelPlanTable({
               })}
             </TableBody>
           </Table>
+          ) : (
+          <Table
+            id="tr-leveling-timeline-table"
+            size="small"
+            sx={{
+              tableLayout: 'fixed',
+              minWidth: 144 + visibleRowCount * 62 + collapsedColCount * 46,
+              ...(colHoverSx ?? {}),
+            }}
+          >
+            <TableHead
+              onMouseMove={handleHeaderMouseMove}
+              onMouseLeave={() => setHoveredCol(null)}
+              sx={{ bgcolor: 'rgba(255, 255, 255, 0.03)' }}
+            >
+              <TableRow>
+                <TableCell sx={{ ...STICKY_LABEL_CELL_SX, zIndex: 3, width: 144, minWidth: 144, fontWeight: 700 }}>
+                  Level
+                </TableCell>
+                {timelineSegments.map((seg) => {
+                  if (seg.kind === 'collapsed') {
+                    const allCompleted =
+                      Boolean(currentProgress) && seg.rows.every((r) => Boolean(r.isCompleted))
+                    return (
+                      <TableCell
+                        key={`hdr-col-${seg.range.start}-${seg.range.end}`}
+                        align="center"
+                        onClick={() => handleExpandRange(seg.range)}
+                        sx={{
+                          width: 46,
+                          minWidth: 46,
+                          px: 0.25,
+                          cursor: 'pointer',
+                          bgcolor: allCompleted
+                            ? 'rgba(156, 39, 176, 0.08)'
+                            : 'rgba(255, 255, 255, 0.03)',
+                          borderLeft: '1px dashed rgba(255, 255, 255, 0.16)',
+                          borderRight: '1px dashed rgba(255, 255, 255, 0.16)',
+                        }}
+                      >
+                        <Tooltip
+                          arrow
+                          title={`Expand ${formatLevelRange(seg.range)} (${summarizeRangeClasses(seg.rows)})`}
+                        >
+                          <Stack
+                            component="span"
+                            direction="column"
+                            alignItems="center"
+                            justifyContent="center"
+                            gap={0.1}
+                            sx={{ color: allCompleted ? 'secondary.light' : 'primary.light' }}
+                          >
+                            <UnfoldMoreIcon sx={{ fontSize: 14 }} />
+                            <Typography
+                              component="span"
+                              sx={{ fontSize: '0.64rem', fontWeight: 700, lineHeight: 1.05 }}
+                            >
+                              {seg.range.start === seg.range.end
+                                ? seg.range.start
+                                : `${seg.range.start}–${seg.range.end}`}
+                            </Typography>
+                          </Stack>
+                        </Tooltip>
+                      </TableCell>
+                    )
+                  }
+                  const row = seg.row
+                  const isCompleted = Boolean(row.isCompleted && currentProgress)
+                  const isBoundary = Boolean(currentProgress && row.level === currentProgress.currentLevel)
+                  const selectableFeats = row.feats.filter((f) => !f.isAutoGranted && !f.isAlreadyTaken)
+                  const takenFeats = row.feats.filter((f) => f.isAlreadyTaken)
+                  const autoFeats = row.feats.filter((f) => f.isAutoGranted && !f.isAlreadyTaken)
+                  const openSlots = row.availableFeatSlots.filter(
+                    (sl) =>
+                      !selectableFeats.some((f) => f.slotIndex === sl.slotIndex) &&
+                      !takenFeats.some((f) => f.slotIndex === sl.slotIndex),
+                  )
+                  const hasFeatInfo =
+                    displayFeats && (row.feats.length > 0 || row.availableFeatSlots.length > 0)
+                  const hasAssignedFeat = row.feats.length > 0
+
+                  return (
+                    <TableCell
+                      key={row.level}
+                      align="center"
+                      sx={{
+                        fontWeight: 700,
+                        width: 62,
+                        minWidth: 62,
+                        px: 0.4,
+                        whiteSpace: 'nowrap',
+                        fontVariantNumeric: 'tabular-nums',
+                        ...(isCompleted
+                          ? {
+                              color: 'secondary.light',
+                              bgcolor: 'rgba(156, 39, 176, 0.08)',
+                              ...(isBoundary
+                                ? { borderRight: '2px solid rgba(186, 104, 200, 0.45)' }
+                                : {}),
+                            }
+                          : row.level === 20
+                            ? LV20_COL_SX
+                            : {}),
+                      }}
+                    >
+                      {hasFeatInfo ? (
+                        <Tooltip
+                          arrow
+                          title={
+                            <Stack spacing={0.5} sx={{ py: 0.25 }}>
+                              <Typography variant="caption" fontWeight={700}>
+                                Feats at Lv {row.level}
+                                {isCompleted ? ' (Completed)' : ''}
+                              </Typography>
+                              {takenFeats.map((f, idx) => (
+                                <Stack key={`hdr-taken-${f.featId}-${idx}`} direction="row" alignItems="center" gap={0.6}>
+                                  <FeatIcon
+                                    featId={f.featId}
+                                    category={featMap.get(f.featId)?.category}
+                                    size={16}
+                                  />
+                                  <Typography variant="caption">
+                                    {f.featName} (Taken)
+                                  </Typography>
+                                </Stack>
+                              ))}
+                              {selectableFeats.map((f, idx) => (
+                                <Stack key={`hdr-sel-${f.featId}-${idx}`} direction="row" alignItems="center" gap={0.6}>
+                                  <FeatIcon
+                                    featId={f.featId}
+                                    category={featMap.get(f.featId)?.category}
+                                    size={16}
+                                  />
+                                  <Typography variant="caption">
+                                    {f.featName} · {f.sourceLabel}
+                                    {isAssignedFeatPinned(f) ? ' (Pinned)' : ''}
+                                  </Typography>
+                                </Stack>
+                              ))}
+                              {autoFeats.map((f, idx) => (
+                                <Stack key={`hdr-auto-${f.featId}-${idx}`} direction="row" alignItems="center" gap={0.6}>
+                                  <FeatIcon
+                                    featId={f.featId}
+                                    category={featMap.get(f.featId)?.category}
+                                    size={16}
+                                  />
+                                  <Typography variant="caption">
+                                    {f.featName} ({f.sourceLabel} Auto)
+                                  </Typography>
+                                </Stack>
+                              ))}
+                              {openSlots.map((sl) => (
+                                <Typography
+                                  key={`hdr-open-${sl.slotIndex}`}
+                                  variant="caption"
+                                  color="text.secondary"
+                                  sx={{ fontStyle: 'italic' }}
+                                >
+                                  ◦ Open {sl.sourceLabel} slot
+                                </Typography>
+                              ))}
+                            </Stack>
+                          }
+                        >
+                          <Stack
+                            component="span"
+                            direction="row"
+                            alignItems="center"
+                            justifyContent="center"
+                            gap={0.4}
+                            sx={{ cursor: 'help' }}
+                          >
+                            <span>Lv {row.level}</span>
+                            <Box
+                              component="span"
+                              aria-hidden="true"
+                              sx={{
+                                width: 6,
+                                height: 6,
+                                borderRadius: '50%',
+                                bgcolor: hasAssignedFeat
+                                  ? isCompleted
+                                    ? 'secondary.main'
+                                    : 'primary.main'
+                                  : 'transparent',
+                                border: hasAssignedFeat ? 'none' : '1.5px solid',
+                                borderColor: 'text.disabled',
+                                flexShrink: 0,
+                              }}
+                            />
+                          </Stack>
+                        </Tooltip>
+                      ) : (
+                        `Lv ${row.level}`
+                      )}
+                    </TableCell>
+                  )
+                })}
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {/* Class Row */}
+              <TableRow hover>
+                <TableCell sx={{ ...STICKY_LABEL_CELL_SX, fontWeight: 700 }}>Class</TableCell>
+                {timelineSegments.map((seg) => {
+                  if (seg.kind === 'collapsed') {
+                    return (
+                      <TableCell
+                        key={`cls-col-${seg.range.start}-${seg.range.end}`}
+                        align="center"
+                        onClick={() => handleExpandRange(seg.range)}
+                        sx={{
+                          px: 0.25,
+                          cursor: 'pointer',
+                          color: 'text.disabled',
+                          bgcolor: 'rgba(255, 255, 255, 0.025)',
+                          borderLeft: '1px dashed rgba(255, 255, 255, 0.14)',
+                          borderRight: '1px dashed rgba(255, 255, 255, 0.14)',
+                          fontSize: '0.72rem',
+                        }}
+                      >
+                        ···
+                      </TableCell>
+                    )
+                  }
+                  const row = seg.row
+                  const isCompleted = Boolean(row.isCompleted && currentProgress)
+                  const isBoundary = Boolean(currentProgress && row.level === currentProgress.currentLevel)
+                  const isPinned =
+                    Boolean(config.pinnedLevels[row.level]) || (row.level === 1 && Boolean(forcedL1))
+                  const isForced = row.level === 1 && Boolean(forcedL1)
+                  const classSwapEval = draggingClass ? draggingClass.swapMap.get(row.level) ?? null : null
+                  return (
+                    <TableCell
+                      key={row.level}
+                      align="center"
+                      sx={{
+                        px: 0.35,
+                        py: 0.5,
+                        verticalAlign: 'top',
+                        whiteSpace: 'nowrap',
+                        ...(isCompleted
+                          ? {
+                              bgcolor: 'rgba(156, 39, 176, 0.06)',
+                              ...(isBoundary
+                                ? { borderRight: '2px solid rgba(186, 104, 200, 0.45)' }
+                                : {}),
+                            }
+                          : row.level === 20
+                            ? LV20_COL_SX
+                            : {}),
+                      }}
+                    >
+                      <DroppableDraggableClassCell
+                        level={row.level}
+                        classId={row.classId}
+                        classLevel={row.classLevel}
+                        isPinned={isPinned}
+                        isForced={isForced}
+                        isCompleted={isCompleted}
+                        isDraggingClass={Boolean(draggingClass)}
+                        isDraggingFeat={Boolean(draggingFeat)}
+                        swapEval={classSwapEval}
+                        onTogglePin={onTogglePin}
+                        compact
+                      />
+                    </TableCell>
+                  )
+                })}
+              </TableRow>
+
+              {/* BAB Row */}
+              <TableRow hover>
+                <TableCell sx={{ ...STICKY_LABEL_CELL_SX, fontWeight: 700 }}>BAB</TableCell>
+                {timelineSegments.map((seg) => {
+                  if (seg.kind === 'collapsed') {
+                    return (
+                      <TableCell
+                        key={`bab-col-${seg.range.start}-${seg.range.end}`}
+                        align="center"
+                        onClick={() => handleExpandRange(seg.range)}
+                        sx={{
+                          px: 0.25,
+                          cursor: 'pointer',
+                          color: 'text.disabled',
+                          bgcolor: 'rgba(255, 255, 255, 0.025)',
+                          borderLeft: '1px dashed rgba(255, 255, 255, 0.14)',
+                          borderRight: '1px dashed rgba(255, 255, 255, 0.14)',
+                        }}
+                      >
+                        ·
+                      </TableCell>
+                    )
+                  }
+                  const row = seg.row
+                  const isCompleted = Boolean(row.isCompleted && currentProgress)
+                  const isBoundary = Boolean(currentProgress && row.level === currentProgress.currentLevel)
+                  return (
+                    <TableCell
+                      key={row.level}
+                      align="center"
+                      sx={{
+                        px: 0.4,
+                        whiteSpace: 'nowrap',
+                        fontVariantNumeric: 'tabular-nums',
+                        ...(isCompleted
+                          ? {
+                              bgcolor: 'rgba(156, 39, 176, 0.06)',
+                              ...(isBoundary
+                                ? { borderRight: '2px solid rgba(186, 104, 200, 0.45)' }
+                                : {}),
+                            }
+                          : row.level === 20
+                            ? LV20_COL_SX
+                            : {}),
+                      }}
+                    >
+                      +{row.bab}
+                    </TableCell>
+                  )
+                })}
+              </TableRow>
+
+              {/* Ability Score Rows */}
+              {(showAbilities ? ABILITY_IDS : (['int'] as const)).map((ab) => (
+                <TableRow key={ab} hover>
+                  <TableCell sx={{ ...STICKY_LABEL_CELL_SX, fontWeight: 700 }}>
+                    <Stack direction="row" alignItems="center" gap={0.75}>
+                      <AbilityIcon abilityId={ab} size={18} />
+                      <span>{ABILITY_LABELS[ab]}</span>
+                    </Stack>
+                  </TableCell>
+                  {timelineSegments.map((seg) => {
+                    if (seg.kind === 'collapsed') {
+                      return (
+                        <TableCell
+                          key={`ab-${ab}-col-${seg.range.start}-${seg.range.end}`}
+                          align="center"
+                          onClick={() => handleExpandRange(seg.range)}
+                          sx={{
+                            px: 0.25,
+                            cursor: 'pointer',
+                            color: 'text.disabled',
+                            bgcolor: 'rgba(255, 255, 255, 0.025)',
+                            borderLeft: '1px dashed rgba(255, 255, 255, 0.14)',
+                            borderRight: '1px dashed rgba(255, 255, 255, 0.14)',
+                          }}
+                        >
+                          ·
+                        </TableCell>
+                      )
+                    }
+                    const row = seg.row
+                    const isCompleted = Boolean(row.isCompleted && currentProgress)
+                    const isBoundary = Boolean(currentProgress && row.level === currentProgress.currentLevel)
+                    if (showAbilities) {
+                      return (
+                        <AbilityScoreCell
+                          key={row.level}
+                          config={config}
+                          ab={ab}
+                          level={row.level}
+                          isLv20Col={row.level === 20}
+                          isCompleted={isCompleted}
+                          isBoundary={isBoundary}
+                          compact
+                        />
+                      )
+                    }
+                    return (
+                      <TableCell
+                        key={row.level}
+                        align="center"
+                        sx={{
+                          px: 0.35,
+                          fontSize: '0.78rem',
+                          whiteSpace: 'nowrap',
+                          fontVariantNumeric: 'tabular-nums',
+                          ...(isCompleted
+                            ? {
+                                bgcolor: 'rgba(156, 39, 176, 0.06)',
+                                ...(isBoundary
+                                  ? { borderRight: '2px solid rgba(186, 104, 200, 0.45)' }
+                                  : {}),
+                              }
+                            : row.level === 20
+                              ? LV20_COL_SX
+                              : {}),
+                        }}
+                      >
+                        {row.effectiveInt} ({row.intMod >= 0 ? `+${row.intMod}` : row.intMod})
+                      </TableCell>
+                    )
+                  })}
+                </TableRow>
+              ))}
+
+              {/* Skill Points Row */}
+              <TableRow hover>
+                <TableCell sx={{ ...STICKY_LABEL_CELL_SX, fontWeight: 700 }}>Skill Pts</TableCell>
+                {timelineSegments.map((seg) => {
+                  if (seg.kind === 'collapsed') {
+                    return (
+                      <TableCell
+                        key={`pts-col-${seg.range.start}-${seg.range.end}`}
+                        align="center"
+                        onClick={() => handleExpandRange(seg.range)}
+                        sx={{
+                          px: 0.25,
+                          cursor: 'pointer',
+                          color: 'text.disabled',
+                          bgcolor: 'rgba(255, 255, 255, 0.025)',
+                          borderLeft: '1px dashed rgba(255, 255, 255, 0.14)',
+                          borderRight: '1px dashed rgba(255, 255, 255, 0.14)',
+                        }}
+                      >
+                        ·
+                      </TableCell>
+                    )
+                  }
+                  const row = seg.row
+                  const isCompleted = Boolean(row.isCompleted && currentProgress)
+                  const isBoundary = Boolean(currentProgress && row.level === currentProgress.currentLevel)
+                  return (
+                    <TableCell
+                      key={row.level}
+                      align="center"
+                      sx={{
+                        fontWeight: 600,
+                        whiteSpace: 'nowrap',
+                        fontVariantNumeric: 'tabular-nums',
+                        ...(isCompleted
+                          ? {
+                              color: 'text.disabled',
+                              bgcolor: 'rgba(156, 39, 176, 0.06)',
+                              ...(isBoundary
+                                ? { borderRight: '2px solid rgba(186, 104, 200, 0.45)' }
+                                : {}),
+                            }
+                          : row.level === 20
+                            ? LV20_COL_SX
+                            : {}),
+                      }}
+                    >
+                      {isCompleted ? '—' : row.skillPointsGranted}
+                    </TableCell>
+                  )
+                })}
+              </TableRow>
+
+              {/* Skill Rows (class skills first, then alphabetical) */}
+              {skillIds.map((sid) => (
+                <TableRow key={sid} hover>
+                  <TableCell sx={STICKY_LABEL_CELL_SX}>
+                    <Stack direction="row" alignItems="center" gap={0.75}>
+                      <SkillIcon skillId={sid} size={20} />
+                      <Typography variant="body2" fontWeight={600} noWrap>
+                        {SKILL_MAP[sid].name}
+                      </Typography>
+                    </Stack>
+                  </TableCell>
+                  {timelineSegments.map((seg) => {
+                    if (seg.kind === 'collapsed') {
+                      return (
+                        <TableCell
+                          key={`sk-${sid}-col-${seg.range.start}-${seg.range.end}`}
+                          align="center"
+                          onClick={() => handleExpandRange(seg.range)}
+                          sx={{
+                            px: 0.25,
+                            cursor: 'pointer',
+                            color: 'text.disabled',
+                            bgcolor: 'rgba(255, 255, 255, 0.025)',
+                            borderLeft: '1px dashed rgba(255, 255, 255, 0.14)',
+                            borderRight: '1px dashed rgba(255, 255, 255, 0.14)',
+                          }}
+                        >
+                          ·
+                        </TableCell>
+                      )
+                    }
+                    const row = seg.row
+                    const isCompleted = Boolean(row.isCompleted && currentProgress)
+                    const isBoundary = Boolean(currentProgress && row.level === currentProgress.currentLevel)
+                    if (isCompleted) {
+                      if (!isBoundary) {
+                        return (
+                          <TableCell
+                            key={row.level}
+                            align="center"
+                            sx={{
+                              color: 'text.disabled',
+                              bgcolor: 'rgba(156, 39, 176, 0.06)',
+                            }}
+                          >
+                            —
+                          </TableCell>
+                        )
+                      }
+                      const sp = row.skillSpends[sid]
+                      return (
+                        <TableCell
+                          key={row.level}
+                          align="center"
+                          sx={{
+                            fontWeight: 700,
+                            color: 'secondary.light',
+                            whiteSpace: 'nowrap',
+                            fontVariantNumeric: 'tabular-nums',
+                            bgcolor: 'rgba(156, 39, 176, 0.06)',
+                            borderRight: '2px solid rgba(186, 104, 200, 0.45)',
+                          }}
+                        >
+                          <Tooltip title={`Current trained rank at Lv ${row.level} (Mid-TR baseline)`}>
+                            <span>{sp ? formatHalfRanks(sp.cumulativeHalf) : '0'}</span>
+                          </Tooltip>
+                        </TableCell>
+                      )
+                    }
+                    return (
+                      <SkillSpendCell
+                        key={row.level}
+                        sid={sid}
+                        row={row}
+                        isLv20={row.level === 20}
+                        isLv20Col={row.level === 20}
+                      />
+                    )
+                  })}
+                </TableRow>
+              ))}
+
+              {/* Spare Points Row */}
+              {showSpare && (
+                <TableRow hover>
+                  <TableCell sx={{ ...STICKY_LABEL_CELL_SX, fontWeight: 700 }}>Spare</TableCell>
+                  {timelineSegments.map((seg) => {
+                    if (seg.kind === 'collapsed') {
+                      return (
+                        <TableCell
+                          key={`spr-col-${seg.range.start}-${seg.range.end}`}
+                          align="center"
+                          onClick={() => handleExpandRange(seg.range)}
+                          sx={{
+                            px: 0.25,
+                            cursor: 'pointer',
+                            color: 'text.disabled',
+                            bgcolor: 'rgba(255, 255, 255, 0.025)',
+                            borderLeft: '1px dashed rgba(255, 255, 255, 0.14)',
+                            borderRight: '1px dashed rgba(255, 255, 255, 0.14)',
+                          }}
+                        >
+                          ·
+                        </TableCell>
+                      )
+                    }
+                    const row = seg.row
+                    const isCompleted = Boolean(row.isCompleted && currentProgress)
+                    const isBoundary = Boolean(currentProgress && row.level === currentProgress.currentLevel)
+                    return (
+                      <TableCell
+                        key={row.level}
+                        align="center"
+                        sx={{
+                          color: !isCompleted && row.sparePoints > 0 ? 'info.main' : 'text.disabled',
+                          whiteSpace: 'nowrap',
+                          fontVariantNumeric: 'tabular-nums',
+                          ...(isCompleted
+                            ? {
+                                bgcolor: 'rgba(156, 39, 176, 0.06)',
+                                ...(isBoundary
+                                  ? { borderRight: '2px solid rgba(186, 104, 200, 0.45)' }
+                                  : {}),
+                              }
+                            : row.level === 20
+                              ? LV20_COL_SX
+                              : {}),
+                        }}
+                      >
+                        {isCompleted ? '—' : row.sparePoints > 0 ? `+${row.sparePoints}` : '—'}
+                      </TableCell>
+                    )
+                  })}
+                </TableRow>
+              )}
+
+            </TableBody>
+          </Table>
+          )}
         </TableContainer>
       </Paper>
       </Stack>
@@ -1390,20 +2563,36 @@ export default function LevelPlanTable({
             )}
             {hoveredStatus && (
               <Paper
+                role="status"
+                aria-live="polite"
                 elevation={6}
                 sx={{
                   px: 1.1,
                   py: 0.35,
                   borderRadius: 1,
-                  bgcolor: hoveredStatus.allowed ? 'rgba(27, 94, 32, 0.95)' : 'rgba(183, 28, 28, 0.95)',
+                  bgcolor:
+                    hoveredStatus.status === 'ok'
+                      ? 'rgba(27, 94, 32, 0.95)'
+                      : hoveredStatus.status === 'warn'
+                        ? 'rgba(180, 83, 9, 0.96)'
+                        : 'rgba(183, 28, 28, 0.95)',
                   color: '#fff',
                   border: '1px solid',
-                  borderColor: hoveredStatus.allowed ? 'success.light' : 'error.light',
-                  maxWidth: 320,
+                  borderColor:
+                    hoveredStatus.status === 'ok'
+                      ? 'success.light'
+                      : hoveredStatus.status === 'warn'
+                        ? 'warning.light'
+                        : 'error.light',
+                  maxWidth: 340,
                 }}
               >
                 <Typography variant="caption" fontWeight={700} sx={{ lineHeight: 1.25 }}>
-                  {hoveredStatus.allowed ? `✓ ${hoveredStatus.reason}` : `✗ ${hoveredStatus.reason}`}
+                  {hoveredStatus.status === 'ok'
+                    ? `✓ ${hoveredStatus.reason}`
+                    : hoveredStatus.status === 'warn'
+                      ? `⚠ ${hoveredStatus.reason}`
+                      : `✗ ${hoveredStatus.reason}`}
                 </Typography>
               </Paper>
             )}

@@ -38,6 +38,10 @@ Key source files:
   - If **any** class taken in `1..L` has the skill as a class skill: `2 × (L + 3)` half-ranks (`L + 3` ranks; max `23` at L20).
   - Otherwise (always cross-class so far): `L + 3` half-ranks (`(L + 3) / 2` ranks; effective integer rank `Math.floor(halfRanks / 2)`, max `11` at L20).
 - **Skill Tomes:** Apply using `L - 1` timing (`getActiveSkillTomeBonus`) for feat skill-rank prerequisites, separate from invested ranks.
+- **Tumble Natural-Rank Breakpoints:**
+  - `1` natural rank: unlocks tumbling (trained-only skill).
+  - `10` natural ranks: grants `+1` Tumble charge (must be physically trained during heroic leveling; items/enhancements/spells do not count).
+  - `20` natural ranks: grants `+2` Tumble charges (requires Tumble to be a class skill in at least one class in the split; cross-class max is 11).
 
 ## Local Assets
 

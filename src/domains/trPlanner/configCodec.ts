@@ -1,10 +1,17 @@
-import { ABILITY_IDS, CLASS_MAP, LEVEL_UP_MILESTONES, RACE_MAP, SKILL_MAP } from './ddoData'
-import { TR_PLANNER_PRESETS } from './presets'
+import {
+  ABILITY_IDS,
+  CLASS_MAP,
+  DEFAULT_TR_PLANNER_CONFIG,
+  LEVEL_UP_MILESTONES,
+  RACE_MAP,
+  SKILL_MAP,
+} from './ddoData'
+import { DDO_HEROIC_FEATS } from './featData'
 import type {
   AbilityId,
   ClassId,
-  ClassMilestone,
   ClassSplitEntry,
+  CurrentBuildProgress,
   DdoFeatDef,
   FeatPoolId,
   LevelUpAbilityPlan,
@@ -13,9 +20,13 @@ import type {
   SkillId,
   SkillPriorityItem,
   TrPlannerConfig,
+  TumbleTargetRank,
 } from './types'
 
 const MAX_ENCODED_PLAN_LENGTH = 16_384
+const MAX_FEATS_COUNT = 30
+const CUSTOM_FEAT_ID_RE = /^custom_[a-z0-9_]{1,80}$/
+const BUILTIN_FEAT_IDS = new Set<string>(DDO_HEROIC_FEATS.map((f) => f.id))
 const VALID_POOLS = new Set<FeatPoolId>([
   'fighter',
   'wizard',
@@ -63,12 +74,14 @@ export function sanitizeTrPlannerConfig(raw: unknown): TrPlannerConfig | null {
   if (!isPlainObject(raw)) return null
   if (!Array.isArray(raw.classSplit) || !Array.isArray(raw.skillPriorities)) return null
 
-  const fallback = TR_PLANNER_PRESETS[0].config
+  const fallback = DEFAULT_TR_PLANNER_CONFIG
   const raceId: RaceId = isValidRaceId(raw.raceId) ? raw.raceId : fallback.raceId
 
+  const seenClasses = new Set<ClassId>()
   const classSplit: ClassSplitEntry[] = []
   for (const item of raw.classSplit) {
-    if (!isPlainObject(item) || !isValidClassId(item.classId)) continue
+    if (!isPlainObject(item) || !isValidClassId(item.classId) || seenClasses.has(item.classId)) continue
+    seenClasses.add(item.classId)
     classSplit.push({
       classId: item.classId,
       levels: clampInt(item.levels, 0, 20, 1),
@@ -84,8 +97,18 @@ export function sanitizeTrPlannerConfig(raw: unknown): TrPlannerConfig | null {
       continue
     }
     seenSkills.add(item.skillId)
-    const targetRank: number | 'max' =
-      item.targetRank === 'max' ? 'max' : clampInt(item.targetRank, 0, 23, 1)
+    let targetRank: 'max' | TumbleTargetRank
+    if (item.skillId === 'tumble') {
+      if (item.targetRank === 'max') {
+        targetRank = 20
+      } else if (typeof item.targetRank === 'number' && Number.isFinite(item.targetRank)) {
+        targetRank = item.targetRank >= 15 ? 20 : item.targetRank >= 5 ? 10 : 1
+      } else {
+        targetRank = 1
+      }
+    } else {
+      targetRank = 'max'
+    }
     const skillTome =
       typeof item.skillTome === 'number' && Number.isFinite(item.skillTome)
         ? clampInt(item.skillTome, 0, 5, 0)
@@ -126,24 +149,16 @@ export function sanitizeTrPlannerConfig(raw: unknown): TrPlannerConfig | null {
     }
   }
 
-  let milestone: ClassMilestone | undefined
-  if (isPlainObject(raw.milestone) && isValidClassId(raw.milestone.classId)) {
-    milestone = {
-      classId: raw.milestone.classId,
-      classLevel: clampInt(raw.milestone.classLevel, 1, 20, 1),
-      ...(raw.milestone.maxCharacterLevel !== undefined
-        ? { maxCharacterLevel: clampInt(raw.milestone.maxCharacterLevel, 1, 20, 20) }
-        : {}),
-    }
-  }
-
   const customFeats: DdoFeatDef[] = []
+  const seenCustomIds = new Set<string>()
   if (Array.isArray(raw.customFeats)) {
     for (const item of raw.customFeats) {
       if (!isPlainObject(item) || typeof item.id !== 'string' || typeof item.name !== 'string') {
         continue
       }
-      if (!item.id.startsWith('custom_') || !item.name.trim()) continue
+      const cleanId = item.id.trim()
+      if (!CUSTOM_FEAT_ID_RE.test(cleanId) || seenCustomIds.has(cleanId) || !item.name.trim()) continue
+      seenCustomIds.add(cleanId)
       const minAbilities: Partial<Record<AbilityId, number>> = {}
       if (isPlainObject(item.minAbilities)) {
         for (const [ab, val] of Object.entries(item.minAbilities)) {
@@ -153,10 +168,16 @@ export function sanitizeTrPlannerConfig(raw: unknown): TrPlannerConfig | null {
         }
       }
       const bonusPools = Array.isArray(item.bonusPools)
-        ? item.bonusPools.filter((p): p is FeatPoolId => typeof p === 'string' && VALID_POOLS.has(p as FeatPoolId))
+        ? Array.from(
+            new Set(
+              item.bonusPools.filter(
+                (p): p is FeatPoolId => typeof p === 'string' && VALID_POOLS.has(p as FeatPoolId),
+              ),
+            ),
+          )
         : undefined
       customFeats.push({
-        id: item.id,
+        id: cleanId,
         name: item.name.trim().slice(0, 80),
         category: 'Custom',
         effect: typeof item.effect === 'string' ? item.effect.trim().slice(0, 240) || undefined : undefined,
@@ -168,25 +189,125 @@ export function sanitizeTrPlannerConfig(raw: unknown): TrPlannerConfig | null {
         bonusPools: bonusPools && bonusPools.length > 0 ? bonusPools : undefined,
         isCustom: true,
       })
+      if (customFeats.length >= MAX_FEATS_COUNT) break
     }
   }
+
+  const validFeatIds = new Set<string>([...BUILTIN_FEAT_IDS, ...seenCustomIds])
 
   const requiredFeats: RequiredFeatEntry[] = []
   if (Array.isArray(raw.requiredFeats)) {
     for (const item of raw.requiredFeats) {
-      if (!isPlainObject(item) || typeof item.featId !== 'string' || !item.featId.trim()) continue
+      if (!isPlainObject(item) || typeof item.featId !== 'string') continue
+      const fid = item.featId.trim()
+      if (!validFeatIds.has(fid)) continue
+      const hasPinLevel = typeof item.pinLevel === 'number' && Number.isFinite(item.pinLevel)
+      const hasPinSlot =
+        hasPinLevel && typeof item.pinSlotIndex === 'number' && Number.isFinite(item.pinSlotIndex)
       requiredFeats.push({
-        featId: item.featId,
-        ...(item.maxLevel !== undefined
-          ? { maxLevel: clampInt(item.maxLevel, 1, 20, 20) }
-          : {}),
-        ...(item.pinLevel !== undefined
-          ? { pinLevel: clampInt(item.pinLevel, 1, 20, 1) }
-          : {}),
-        ...(item.pinSlotIndex !== undefined
-          ? { pinSlotIndex: clampInt(item.pinSlotIndex, 0, 5, 0) }
-          : {}),
+        featId: fid,
+        ...(hasPinLevel ? { pinLevel: clampInt(item.pinLevel, 1, 20, 1) } : {}),
+        ...(hasPinSlot ? { pinSlotIndex: clampInt(item.pinSlotIndex, 0, 5, 0) } : {}),
       })
+      if (requiredFeats.length >= MAX_FEATS_COUNT) break
+    }
+  }
+
+  let currentProgress: CurrentBuildProgress | undefined
+  if (isPlainObject(raw.currentProgress)) {
+    const rawCp = raw.currentProgress
+    const currentLevel = clampInt(rawCp.currentLevel, 1, 19, 0)
+    if (currentLevel >= 1 && currentLevel <= 19 && isPlainObject(rawCp.takenClassLevels)) {
+      const takenClassLevels: Partial<Record<ClassId, number>> = {}
+      let takenSum = 0
+      for (const [k, v] of Object.entries(rawCp.takenClassLevels)) {
+        if (isValidClassId(k)) {
+          const n = clampInt(v, 0, 20, 0)
+          if (n > 0) {
+            takenClassLevels[k] = n
+            takenSum += n
+          }
+        }
+      }
+      if (takenSum === currentLevel) {
+        const currentSkillHalfRanks: Partial<Record<SkillId, number>> = {}
+        if (isPlainObject(rawCp.currentSkillHalfRanks)) {
+          for (const [k, v] of Object.entries(rawCp.currentSkillHalfRanks)) {
+            if (isValidSkillId(k)) {
+              const h = clampInt(v, 0, 44, 0)
+              if (h > 0) currentSkillHalfRanks[k] = h
+            }
+          }
+        }
+        const takenFeatIds: string[] = []
+        const rawPins = Array.isArray(rawCp.takenFeatPins) ? rawCp.takenFeatPins : null
+        const alignedPins: Array<{ level: number; slotIndex: number } | null> = []
+        let hasAnyPin = false
+        if (Array.isArray(rawCp.takenFeatIds)) {
+          for (let i = 0; i < rawCp.takenFeatIds.length; i++) {
+            const rawFid = rawCp.takenFeatIds[i]
+            if (typeof rawFid !== 'string') continue
+            const fid = rawFid.trim()
+            if (!validFeatIds.has(fid)) continue
+            takenFeatIds.push(fid)
+            const rawPin = rawPins ? rawPins[i] : null
+            if (
+              isPlainObject(rawPin) &&
+              typeof rawPin.level === 'number' &&
+              Number.isFinite(rawPin.level) &&
+              typeof rawPin.slotIndex === 'number' &&
+              Number.isFinite(rawPin.slotIndex)
+            ) {
+              alignedPins.push({
+                level: clampInt(rawPin.level, 1, currentLevel, 1),
+                slotIndex: clampInt(rawPin.slotIndex, 0, 5, 0),
+              })
+              hasAnyPin = true
+            } else {
+              alignedPins.push(null)
+            }
+            if (takenFeatIds.length >= MAX_FEATS_COUNT) break
+          }
+        }
+        let takenClassSequence: ClassId[] | undefined
+        if (Array.isArray(rawCp.takenClassSequence) && rawCp.takenClassSequence.length === currentLevel) {
+          const seq: ClassId[] = []
+          const seqCounts: Partial<Record<ClassId, number>> = {}
+          let valid = true
+          for (const cls of rawCp.takenClassSequence) {
+            if (!isValidClassId(cls)) {
+              valid = false
+              break
+            }
+            seq.push(cls)
+            seqCounts[cls] = (seqCounts[cls] ?? 0) + 1
+          }
+          const forcedL1 = RACE_MAP[raceId].forcedLevel1ClassId
+          if (valid && (!forcedL1 || seq[0] === forcedL1)) {
+            const countsMatch =
+              Object.entries(takenClassLevels).every(([k, v]) => (seqCounts[k as ClassId] ?? 0) === v) &&
+              Object.entries(seqCounts).every(([k, v]) => (takenClassLevels[k as ClassId] ?? 0) === v)
+            if (countsMatch) {
+              takenClassSequence = seq
+            }
+          }
+        }
+        const takenFeatPins = hasAnyPin ? alignedPins : undefined
+        // Prune any pinnedLevels <= currentLevel so completed levels stay governed by currentProgress
+        for (const k of Object.keys(pinnedLevels)) {
+          if (Number(k) <= currentLevel) {
+            delete pinnedLevels[Number(k)]
+          }
+        }
+        currentProgress = {
+          currentLevel,
+          takenClassLevels,
+          ...(takenClassSequence ? { takenClassSequence } : {}),
+          currentSkillHalfRanks,
+          ...(takenFeatIds.length > 0 ? { takenFeatIds } : {}),
+          ...(takenFeatPins ? { takenFeatPins } : {}),
+        }
+      }
     }
   }
 
@@ -198,7 +319,7 @@ export function sanitizeTrPlannerConfig(raw: unknown): TrPlannerConfig | null {
     classSplit,
     skillPriorities,
     pinnedLevels,
-    milestone,
+    ...(currentProgress ? { currentProgress } : {}),
     requiredFeats,
     customFeats,
   }
@@ -226,7 +347,8 @@ export function encodeTrPlanConfig(config: TrPlannerConfig): string {
   try {
     const json = JSON.stringify(config)
     const bytes = new TextEncoder().encode(json)
-    return bytesToBase64Url(bytes)
+    const encoded = bytesToBase64Url(bytes)
+    return encoded.length <= MAX_ENCODED_PLAN_LENGTH ? encoded : ''
   } catch {
     return ''
   }

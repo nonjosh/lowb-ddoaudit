@@ -135,7 +135,8 @@ export interface DdoRaceDef {
   extraSkillPointPerLevel?: boolean
   extraLevel1Feat?: boolean
   forcedLevel1ClassId?: ClassId
-  intModNote?: string
+  abilityModifiers?: Partial<Record<AbilityId, number>>
+  abilityModNote?: string
 }
 
 export interface ClassSplitEntry {
@@ -143,16 +144,12 @@ export interface ClassSplitEntry {
   levels: number
 }
 
+export type TumbleTargetRank = 1 | 10 | 20
+
 export interface SkillPriorityItem {
   skillId: SkillId
-  targetRank: number | 'max'
+  targetRank: 'max' | TumbleTargetRank
   skillTome?: number
-}
-
-export interface ClassMilestone {
-  classId: ClassId
-  classLevel: number
-  maxCharacterLevel?: number
 }
 
 export type FeatCategory =
@@ -191,9 +188,23 @@ export interface DdoFeatDef {
 
 export interface RequiredFeatEntry {
   featId: string
-  maxLevel?: number
   pinLevel?: number
   pinSlotIndex?: number
+}
+
+export interface CurrentBuildProgress {
+  /** Completed character level (1..19). Solver locks 1..currentLevel and optimizes (currentLevel+1)..20. */
+  currentLevel: number
+  /** Class levels already taken across 1..currentLevel (sum must equal currentLevel). */
+  takenClassLevels: Partial<Record<ClassId, number>>
+  /** Optional exact 1..currentLevel class order (length === currentLevel, counts matching takenClassLevels). */
+  takenClassSequence?: ClassId[]
+  /** Current trained base skill ranks at currentLevel, stored in half-ranks (e.g. 6.5 ranks = 13). */
+  currentSkillHalfRanks: Partial<Record<SkillId, number>>
+  /** Heroic feats already taken during levels 1..currentLevel (satisfy prerequisites for Lv > currentLevel). */
+  takenFeatIds?: string[]
+  /** Optional per-index slot pins for takenFeatIds (same length as takenFeatIds; null = auto-placed). */
+  takenFeatPins?: Array<{ level: number; slotIndex: number } | null>
 }
 
 export interface TrPlannerConfig {
@@ -204,7 +215,7 @@ export interface TrPlannerConfig {
   classSplit: ClassSplitEntry[]
   skillPriorities: SkillPriorityItem[]
   pinnedLevels: Partial<Record<number, ClassId>>
-  milestone?: ClassMilestone
+  currentProgress?: CurrentBuildProgress
   requiredFeats: RequiredFeatEntry[]
   customFeats: DdoFeatDef[]
 }
@@ -230,7 +241,9 @@ export interface AssignedFeat {
   pool: 'any' | FeatPoolId
   sourceLabel: string
   isAutoGranted?: boolean
+  isAlreadyTaken?: boolean
   reqIndex?: number
+  takenIndex?: number
 }
 
 export interface FeatAssignmentResult {
@@ -240,6 +253,8 @@ export interface FeatAssignmentResult {
   requiredSkillFloors: SkillFloor[]
   timingScore?: number
   failureReason?: string
+  prefixFeatsValid?: boolean
+  prefixFailureReason?: string
 }
 
 export interface LevelSkillSpend {
@@ -263,6 +278,7 @@ export interface LevelAllocationRow {
   sparePoints: number
   feats: AssignedFeat[]
   availableFeatSlots: FeatSlot[]
+  isCompleted?: boolean
 }
 
 export interface SkillSummaryRow {
@@ -285,16 +301,6 @@ export interface SkillAllocationResult {
   floorsMet?: boolean
 }
 
-export interface MilestoneTradeoffRow {
-  milestoneLevel: number
-  feasible: boolean
-  sequence: ClassId[]
-  summaries: SkillSummaryRow[]
-  totalEffectiveRanks: number
-  totalSparePoints: number
-  result?: TrPlanResult
-}
-
 export interface TrPlanResult {
   feasible: boolean
   sequence: ClassId[]
@@ -304,23 +310,14 @@ export interface TrPlanResult {
   totalEffectiveRanks: number
   totalSparePoints: number
   finalBab: number
-  milestoneReachedLevel?: number
   featAssignment?: FeatAssignmentResult
   solverMode: 'exact' | 'beam+swap'
   evaluatedCandidates: number
   elapsedMs: number
   diagnostics: string[]
-  milestoneTradeoffs?: MilestoneTradeoffRow[]
 }
 
 export interface ConfigValidation {
   errors: string[]
   warnings: string[]
-}
-
-export interface TrPlannerPreset {
-  id: string
-  name: string
-  description: string
-  config: TrPlannerConfig
 }

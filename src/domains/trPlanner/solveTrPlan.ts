@@ -10,7 +10,6 @@ export function solveTrPlan(
   preferredSequence?: ClassId[],
 ): TrPlanResult {
   let result = optimizeTrPlan(config, assignFeatsToSequence, {
-    includeTradeoffs: Boolean(config.milestone),
     preferredSequence,
   })
   if (!result.feasible && config.requiredFeats.length > 0 && result.diagnostics.length === 0) {

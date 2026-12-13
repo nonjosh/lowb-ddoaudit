@@ -5,13 +5,18 @@ import {
   encodeTrPlanConfig,
   sanitizeTrPlannerConfig,
 } from '../src/domains/trPlanner/configCodec'
+import { isRangeFullyCollapsed, mergeLevelRanges, subtractLevelRange } from '../src/domains/trPlanner/planExport'
 import {
+  DEFAULT_ABILITY_TOMES,
+  DEFAULT_STARTING_ABILITIES,
+  DEFAULT_TR_PLANNER_CONFIG,
   SKILL_MAP,
   getBabFromClassCounts,
   getMaxHalfRanksAtLevel,
   getSkillPointsAtLevel,
   isClassSkill,
   isTrapCapableClass,
+  makeUniformLevelUps,
   validateConfig,
 } from '../src/domains/trPlanner/ddoData'
 import {
@@ -24,14 +29,79 @@ import {
   diagnoseFeatInfeasibility,
   evaluateFeatSlotDrop,
 } from '../src/domains/trPlanner/featSolver'
-import {
-  DEFAULT_ABILITY_TOMES,
-  DEFAULT_STARTING_ABILITIES,
-  TR_PLANNER_PRESETS,
-  makeUniformLevelUps,
-} from '../src/domains/trPlanner/presets'
 import { evaluateClassLevelSwaps, optimizeTrPlan } from '../src/domains/trPlanner/skillSolver'
 import type { ClassId, SkillId, TrPlanResult, TrPlannerConfig } from '../src/domains/trPlanner/types'
+
+const CFG_DWARF_1TUMBLE: TrPlannerConfig = DEFAULT_TR_PLANNER_CONFIG
+
+const CFG_DWARF_10TUMBLE: TrPlannerConfig = {
+  ...DEFAULT_TR_PLANNER_CONFIG,
+  skillPriorities: [
+    { skillId: 'intimidate', targetRank: 'max' },
+    { skillId: 'search', targetRank: 'max' },
+    { skillId: 'disable_device', targetRank: 'max' },
+    { skillId: 'jump', targetRank: 'max' },
+    { skillId: 'umd', targetRank: 'max' },
+    { skillId: 'tumble', targetRank: 10 },
+    { skillId: 'open_lock', targetRank: 'max' },
+  ],
+}
+
+const CFG_HUMAN_WIZ_ROG: TrPlannerConfig = {
+  raceId: 'human',
+  startingAbilities: { str: 8, dex: 12, con: 16, int: 18, wis: 8, cha: 8 },
+  abilityTomes: { ...DEFAULT_ABILITY_TOMES, int: 8 },
+  levelUpAbilities: makeUniformLevelUps('int'),
+  classSplit: [
+    { classId: 'wizard', levels: 18 },
+    { classId: 'rogue', levels: 2 },
+  ],
+  skillPriorities: [
+    { skillId: 'tumble', targetRank: 1 },
+    { skillId: 'spellcraft', targetRank: 'max' },
+    { skillId: 'concentration', targetRank: 'max' },
+    { skillId: 'search', targetRank: 'max' },
+    { skillId: 'disable_device', targetRank: 'max' },
+    { skillId: 'umd', targetRank: 'max' },
+    { skillId: 'spot', targetRank: 'max' },
+    { skillId: 'open_lock', targetRank: 'max' },
+    { skillId: 'jump', targetRank: 'max' },
+  ],
+  pinnedLevels: {},
+  requiredFeats: [],
+  customFeats: [],
+}
+
+const CFG_DWARF_THF_FEATS: TrPlannerConfig = {
+  ...CFG_DWARF_10TUMBLE,
+  startingAbilities: { str: 16, dex: 10, con: 16, int: 12, wis: 8, cha: 12 },
+  levelUpAbilities: makeUniformLevelUps('str'),
+  requiredFeats: [
+    { featId: 'power_attack' },
+    { featId: 'thf' },
+    { featId: 'ithf' },
+    { featId: 'gthf' },
+    { featId: 'ic_slashing' },
+    { featId: 'quicken' },
+    { featId: 'maximize' },
+    { featId: 'insightful_reflexes' },
+  ],
+}
+
+const CFG_DWARF_SHIELD_DM: TrPlannerConfig = {
+  ...CFG_DWARF_10TUMBLE,
+  startingAbilities: { str: 14, dex: 10, con: 18, int: 12, wis: 8, cha: 12 },
+  requiredFeats: [
+    { featId: 'dm_warding' },
+    { featId: 'shield_mastery' },
+    { featId: 'ism' },
+    { featId: 'shield_deflection' },
+    { featId: 'gsm' },
+    { featId: 'quicken' },
+    { featId: 'maximize' },
+    { featId: 'insightful_reflexes' },
+  ],
+}
 
 function assertPlanInvariants(config: TrPlannerConfig, result: TrPlanResult, label: string) {
   assert.equal(result.feasible, true, `[${label}] expected feasible plan`)
@@ -91,23 +161,23 @@ function getAchieved(result: TrPlanResult, skillId: SkillId): number {
 
 function runPhase1Tests() {
   // 1. Dwarf 15 Arti / 4 Pal / 1 Wiz (1 Tumble)
-  const p1 = TR_PLANNER_PRESETS[0].config
+  const p1 = CFG_DWARF_1TUMBLE
   const r1 = optimizeTrPlan(p1)
-  assertPlanInvariants(p1, r1, 'Preset 1 (1 Tumble)')
-  assert.equal(r1.totalPointsGranted, 142, 'Preset 1 total skill points must be 142')
-  assert.equal(getAchieved(r1, 'tumble'), 1, 'Preset 1 tumble')
-  assert.equal(getAchieved(r1, 'intimidate'), 23, 'Preset 1 intimidate')
-  assert.equal(getAchieved(r1, 'search'), 23, 'Preset 1 search')
-  assert.equal(getAchieved(r1, 'disable_device'), 23, 'Preset 1 disable_device')
-  assert.equal(getAchieved(r1, 'jump'), 11, 'Preset 1 jump')
-  assert.equal(getAchieved(r1, 'umd'), 23, 'Preset 1 umd')
-  assert.equal(getAchieved(r1, 'open_lock'), 22, 'Preset 1 open_lock (proven max = 22)')
-  console.log(`PASS Preset 1 (1 Tumble): 23/23/23/11/23/22/1 + ${r1.totalSparePoints} spare (${r1.elapsedMs}ms)`)
+  assertPlanInvariants(p1, r1, 'Dwarf 15/4/1 (1 Tumble)')
+  assert.equal(r1.totalPointsGranted, 142, 'Dwarf 15/4/1 total skill points must be 142')
+  assert.equal(getAchieved(r1, 'tumble'), 1, 'Dwarf 15/4/1 tumble')
+  assert.equal(getAchieved(r1, 'intimidate'), 23, 'Dwarf 15/4/1 intimidate')
+  assert.equal(getAchieved(r1, 'search'), 23, 'Dwarf 15/4/1 search')
+  assert.equal(getAchieved(r1, 'disable_device'), 23, 'Dwarf 15/4/1 disable_device')
+  assert.equal(getAchieved(r1, 'jump'), 11, 'Dwarf 15/4/1 jump')
+  assert.equal(getAchieved(r1, 'umd'), 23, 'Dwarf 15/4/1 umd')
+  assert.equal(getAchieved(r1, 'open_lock'), 22, 'Dwarf 15/4/1 open_lock (proven max = 22)')
+  console.log(`PASS Dwarf 15/4/1 (1 Tumble): 23/23/23/11/23/22/1 + ${r1.totalSparePoints} spare (${r1.elapsedMs}ms)`)
 
-  // 2. Dwarf 15 Arti / 4 Pal / 1 Wiz (10 Tumble, unconstrained Arti 12 milestone)
-  const p2 = TR_PLANNER_PRESETS[1].config
-  const r2 = optimizeTrPlan(p2, undefined, { includeTradeoffs: true })
-  assertPlanInvariants(p2, r2, 'Preset 2 (10 Tumble)')
+  // 2. Dwarf 15 Arti / 4 Pal / 1 Wiz (10 Tumble)
+  const p2 = CFG_DWARF_10TUMBLE
+  const r2 = optimizeTrPlan(p2)
+  assertPlanInvariants(p2, r2, 'Dwarf 15/4/1 (10 Tumble)')
   assert.equal(r2.totalPointsGranted, 142)
   assert.equal(getAchieved(r2, 'intimidate'), 23)
   assert.equal(getAchieved(r2, 'search'), 23)
@@ -115,33 +185,15 @@ function runPhase1Tests() {
   assert.equal(getAchieved(r2, 'jump'), 11)
   assert.equal(getAchieved(r2, 'umd'), 23)
   assert.equal(getAchieved(r2, 'tumble'), 10)
-  assert.equal(getAchieved(r2, 'open_lock'), 6, 'Preset 2 open_lock (proven max = 6)')
-  assert.equal(r2.milestoneReachedLevel, 15, 'Preset 2 reaches 12 Arti at Lv 15')
-  console.log(`PASS Preset 2 (10 Tumble): 23/23/23/11/23/10/6, Arti 12 at Lv ${r2.milestoneReachedLevel} (${r2.elapsedMs}ms)`)
+  assert.equal(getAchieved(r2, 'open_lock'), 6, 'Dwarf 15/4/1 (10 Tumble) open_lock (proven max = 6)')
+  console.log(`PASS Dwarf 15/4/1 (10 Tumble): 23/23/23/11/23/10/6 (${r2.elapsedMs}ms)`)
 
-  // 3. Same build with hard milestone Arti 12 by Lv <= 14
-  const p2Rush14: TrPlannerConfig = {
-    ...p2,
-    milestone: { classId: 'artificer', classLevel: 12, maxCharacterLevel: 14 },
-  }
-  const r2Rush14 = optimizeTrPlan(p2Rush14)
-  assertPlanInvariants(p2Rush14, r2Rush14, 'Preset 2 (Arti 12 by Lv 14)')
-  assert.equal(getAchieved(r2Rush14, 'intimidate'), 23)
-  assert.equal(getAchieved(r2Rush14, 'search'), 23)
-  assert.equal(getAchieved(r2Rush14, 'disable_device'), 23)
-  assert.equal(getAchieved(r2Rush14, 'jump'), 11)
-  assert.equal(getAchieved(r2Rush14, 'umd'), 23)
-  assert.equal(getAchieved(r2Rush14, 'tumble'), 10)
-  assert.equal(getAchieved(r2Rush14, 'open_lock'), 5, 'Arti 12 by Lv 14 open_lock (proven max = 5)')
-  assert.ok((r2Rush14.milestoneReachedLevel ?? 99) <= 14)
-  console.log(`PASS Preset 2 Rush Lv 14: 23/23/23/11/23/10/5, Arti 12 at Lv ${r2Rush14.milestoneReachedLevel} (${r2Rush14.elapsedMs}ms)`)
-
-  // 4. Human 18 Wiz / 2 Rog (bonus skill pts + INT level-ups at 4/8/12/16)
-  const p3 = TR_PLANNER_PRESETS[2].config
+  // 3. Human 18 Wiz / 2 Rog (bonus skill pts + INT level-ups at 4/8/12/16)
+  const p3 = CFG_HUMAN_WIZ_ROG
   const r3 = optimizeTrPlan(p3)
-  assertPlanInvariants(p3, r3, 'Preset 3 (Human 18 Wiz / 2 Rog)')
+  assertPlanInvariants(p3, r3, 'Human 18 Wiz / 2 Rog')
   assert.equal(r3.sequence[0], 'rogue', 'Rogue must be taken at Level 1 for x4 skill points')
-  console.log(`PASS Preset 3 (Human 18 Wiz / 2 Rog): ${r3.totalPointsGranted} pts, ${r3.totalEffectiveRanks} eff ranks (${r3.elapsedMs}ms)`)
+  console.log(`PASS Human 18 Wiz / 2 Rog: ${r3.totalPointsGranted} pts, ${r3.totalEffectiveRanks} eff ranks (${r3.elapsedMs}ms)`)
 
   // 5. Multiclass BAB floor-first verification
   assert.equal(getBabFromClassCounts({ rogue: 1, bard: 1, sorcerer: 1 }), 0, 'floor(0.75)+floor(0.75)+floor(0.5) = 0')
@@ -174,10 +226,9 @@ function runPhase1Tests() {
 }
 
 function runPhase2Tests() {
-  // 1. Joint Skill + BAB-gated Feat optimization (Dwarf 15 Arti / 4 Pal / 1 Wiz — THF + Feats preset)
-  const thfPreset = TR_PLANNER_PRESETS.find((p) => p.id === 'dwarf-15arti-4pal-1wiz-thf-feats')!
-  const rThf = optimizeTrPlan(thfPreset.config, assignFeatsToSequence)
-  assertPlanInvariants(thfPreset.config, rThf, 'Phase 2 THF + Feats')
+  // 1. Joint Skill + BAB-gated Feat optimization (Dwarf 15 Arti / 4 Pal / 1 Wiz — THF + Feats)
+  const rThf = optimizeTrPlan(CFG_DWARF_THF_FEATS, assignFeatsToSequence)
+  assertPlanInvariants(CFG_DWARF_THF_FEATS, rThf, 'Phase 2 THF + Feats')
   assert.ok(rThf.featAssignment?.feasible, 'THF feat assignment must be feasible')
   const assignedMap = new Map(rThf.featAssignment!.assignments.map((f) => [f.featId, f]))
   assert.ok(assignedMap.has('gthf'), 'GTHF must be assigned')
@@ -196,12 +247,12 @@ function runPhase2Tests() {
 
   // 2. SWF / ISWF / GSWF Balance skill-floor coupling
   const swfConfig: TrPlannerConfig = {
-    ...thfPreset.config,
+    ...CFG_DWARF_THF_FEATS,
     skillPriorities: [
       { skillId: 'intimidate', targetRank: 'max' },
       { skillId: 'search', targetRank: 'max' },
       { skillId: 'disable_device', targetRank: 'max' },
-      { skillId: 'balance', targetRank: 7 },
+      { skillId: 'balance', targetRank: 'max' },
     ],
     requiredFeats: [
       { featId: 'swf' },
@@ -220,7 +271,7 @@ function runPhase2Tests() {
 
   // 3. Infeasible feat diagnostics (20 Wizard cannot reach BAB 11 for GTHF)
   const badConfig: TrPlannerConfig = {
-    ...thfPreset.config,
+    ...CFG_DWARF_THF_FEATS,
     startingAbilities: { str: 10, dex: 10, con: 14, int: 18, wis: 8, cha: 8 },
     abilityTomes: { str: 0, dex: 0, con: 0, int: 8, wis: 0, cha: 0 },
     classSplit: [{ classId: 'wizard', levels: 20 }],
@@ -233,10 +284,9 @@ function runPhase2Tests() {
   assert.ok(diag.some((d) => d.includes('STR 17')), 'Diagnostics must report STR 17 shortfall')
   console.log(`PASS Phase 2 Infeasible Diagnostics: ${diag.length} issues reported`)
 
-  // 4. Dwarf Shield + Dragonmark preset (dm_warding, shield_deflection BAB 8, gsm BAB 13)
-  const dmPreset = TR_PLANNER_PRESETS.find((p) => p.id === 'dwarf-15arti-4pal-1wiz-shield-dm')!
-  const rDm = optimizeTrPlan(dmPreset.config, assignFeatsToSequence)
-  assertPlanInvariants(dmPreset.config, rDm, 'Phase 2 Shield + Dragonmark')
+  // 4. Dwarf Shield + Dragonmark (dm_warding, shield_deflection BAB 8, gsm BAB 13)
+  const rDm = optimizeTrPlan(CFG_DWARF_SHIELD_DM, assignFeatsToSequence)
+  assertPlanInvariants(CFG_DWARF_SHIELD_DM, rDm, 'Phase 2 Shield + Dragonmark')
   assert.ok(rDm.featAssignment?.feasible, 'Shield + Dragonmark must be feasible')
   const dmMap = new Map(rDm.featAssignment!.assignments.map((f) => [f.featId, f]))
   assert.ok(dmMap.has('dm_warding'), 'Least Dragonmark of Warding must be assigned')
@@ -252,7 +302,7 @@ function runPhase2Tests() {
 
   // 5. Dragonmark race mismatch & mutual exclusion diagnostics
   const wrongRaceDm: TrPlannerConfig = {
-    ...dmPreset.config,
+    ...CFG_DWARF_SHIELD_DM,
     raceId: 'human',
     requiredFeats: [{ featId: 'dm_warding' }, { featId: 'dm_making' }],
   }
@@ -265,7 +315,7 @@ function runPhase2Tests() {
 
   // 6. Feat pinLevel enforcement
   const pinnedFeatCfg: TrPlannerConfig = {
-    ...dmPreset.config,
+    ...CFG_DWARF_SHIELD_DM,
     requiredFeats: [
       { featId: 'dm_warding', pinLevel: 3 },
       { featId: 'shield_mastery', pinLevel: 1 },
@@ -284,7 +334,7 @@ function runPhase2Tests() {
     assert.ok(f.effect && f.effect.trim().length > 0, `Feat ${f.id} is missing an effect description`)
   }
   const wfConstructCfg: TrPlannerConfig = {
-    ...dmPreset.config,
+    ...CFG_DWARF_SHIELD_DM,
     raceId: 'warforged',
     requiredFeats: [{ featId: 'construct_essence' }],
   }
@@ -299,7 +349,7 @@ function runPhase2Tests() {
   )
 
   const wfBothBodiesCfg: TrPlannerConfig = {
-    ...dmPreset.config,
+    ...CFG_DWARF_SHIELD_DM,
     raceId: 'warforged',
     requiredFeats: [{ featId: 'adamantine_body' }, { featId: 'mithral_body' }],
   }
@@ -314,7 +364,7 @@ function runPhase2Tests() {
   )
 
   const dwarfAdamantineCfg: TrPlannerConfig = {
-    ...dmPreset.config,
+    ...CFG_DWARF_SHIELD_DM,
     raceId: 'dwarf',
     requiredFeats: [{ featId: 'adamantine_body' }],
   }
@@ -336,13 +386,13 @@ function runPhase2Tests() {
   const icSlot = thfRows[icFeat.level - 1].availableFeatSlots.find((s) => s.slotIndex === icFeat.slotIndex)!
 
   // Cannot swap THF with ITHF (breaks prereq order + BAB)
-  const badPrereqSwap = evaluateFeatSlotDrop(thfFeat, thfSlot, ithfSlot, ithfFeat, thfRows, thfPreset.config, featMap)
+  const badPrereqSwap = evaluateFeatSlotDrop(thfFeat, thfSlot, ithfSlot, ithfFeat, thfRows, CFG_DWARF_THF_FEATS, featMap)
   assert.equal(badPrereqSwap.allowed, false, 'Swapping THF and ITHF must be invalid (red)')
 
   // Cannot move Improved Critical (BAB +8) to Lv 1 (BAB +0)
   const lv1Slot = thfRows[0].availableFeatSlots[0]
   const lv1Feat = thfRows[0].feats.find((f) => !f.isAutoGranted && f.slotIndex === lv1Slot.slotIndex)
-  const badBabDrop = evaluateFeatSlotDrop(icFeat, icSlot, lv1Slot, lv1Feat, thfRows, thfPreset.config, featMap)
+  const badBabDrop = evaluateFeatSlotDrop(icFeat, icSlot, lv1Slot, lv1Feat, thfRows, CFG_DWARF_THF_FEATS, featMap)
   assert.equal(badBabDrop.allowed, false, 'Moving IC: Slashing to Lv 1 must be invalid (red)')
 
   // Moving a feat to an eligible empty slot is allowed (green)
@@ -353,14 +403,14 @@ function runPhase2Tests() {
     const openSlot = openSlotRow.availableFeatSlots.find(
       (s) => s.pool === 'any' && !openSlotRow.feats.some((f) => !f.isAutoGranted && f.slotIndex === s.slotIndex),
     )!
-    const goodMove = evaluateFeatSlotDrop(icFeat, icSlot, openSlot, undefined, thfRows, thfPreset.config, featMap)
+    const goodMove = evaluateFeatSlotDrop(icFeat, icSlot, openSlot, undefined, thfRows, CFG_DWARF_THF_FEATS, featMap)
     assert.equal(goodMove.allowed, true, 'Moving IC: Slashing to open General slot at Lv >= 15 must be allowed (green)')
     assert.equal(goodMove.mode, 'move')
   }
 
   // pinSlotIndex enforcement on a Human Lv 1 (2 slots: General=0, Human Bonus=1)
   const humanSlotPinCfg: TrPlannerConfig = {
-    ...TR_PLANNER_PRESETS[2].config,
+    ...CFG_HUMAN_WIZ_ROG,
     requiredFeats: [{ featId: 'quicken', pinLevel: 1, pinSlotIndex: 1 }],
   }
   const rSlotPin = optimizeTrPlan(humanSlotPinCfg, assignFeatsToSequence)
@@ -382,15 +432,15 @@ function runPhase2Tests() {
     'GTHF prereq chain must be [thf, ithf]',
   )
 
-  // 10. evaluateClassLevelSwaps & preferredSequence preservation
-  const p1Res = optimizeTrPlan(TR_PLANNER_PRESETS[0].config, assignFeatsToSequence)
-  const swapMap = evaluateClassLevelSwaps(2, p1Res, TR_PLANNER_PRESETS[0].config, assignFeatsToSequence)
+  // 10. evaluateClassLevelSwaps & preferredSequence preservation (including skill-loss swap_warn)
+  const p1Res = optimizeTrPlan(CFG_DWARF_1TUMBLE, assignFeatsToSequence)
+  const swapMap = evaluateClassLevelSwaps(2, p1Res, CFG_DWARF_1TUMBLE, assignFeatsToSequence)
   const validSwap = Array.from(swapMap.entries()).find(([, ev]) => ev.mode === 'swap')
-  assert.ok(validSwap, 'Preset 1 must have at least one valid skill-preserving class swap from Lv 2')
+  assert.ok(validSwap, 'Dwarf 15/4/1 must have at least one valid skill-preserving class swap from Lv 2')
   const [targetLv, swapEv] = validSwap!
   const pinnedAfterSwap = optimizeTrPlan(
     {
-      ...TR_PLANNER_PRESETS[0].config,
+      ...CFG_DWARF_1TUMBLE,
       pinnedLevels: {
         2: swapEv.swappedSeq![1],
         [targetLv]: swapEv.swappedSeq![targetLv - 1],
@@ -409,6 +459,52 @@ function runPhase2Tests() {
     pinnedAfterSwap.sequence,
     swapEv.swappedSeq,
     'preferredSequence must keep the exact swapped sequence when optimal',
+  )
+
+  // Skill-reducing swap (e.g. moving Lv 1 Artificer away from Lv 1) must be allowed with mode 'swap_warn'
+  const lv1SwapMap = evaluateClassLevelSwaps(1, p1Res, CFG_DWARF_1TUMBLE, assignFeatsToSequence)
+  const warnSwap = Array.from(lv1SwapMap.entries()).find(([, ev]) => ev.mode === 'swap_warn')
+  assert.ok(warnSwap, 'Swapping Lv 1 Artificer with a lower-skill-point class must produce swap_warn')
+  const [warnTargetLv, warnEv] = warnSwap!
+  assert.equal(warnEv.allowed, true, 'swap_warn must still be allowed to drop')
+  assert.ok((warnEv.effectiveRankDelta ?? 0) < 0, 'swap_warn must report negative effectiveRankDelta')
+  assert.ok(warnEv.reason.length > 0, 'swap_warn must include a warning reason')
+  const afterWarnSwap = optimizeTrPlan(
+    {
+      ...CFG_DWARF_1TUMBLE,
+      pinnedLevels: {
+        1: warnEv.swappedSeq![0],
+        [warnTargetLv]: warnEv.swappedSeq![warnTargetLv - 1],
+      },
+    },
+    assignFeatsToSequence,
+    { preferredSequence: warnEv.swappedSeq },
+  )
+  assert.equal(afterWarnSwap.feasible, true, 'Skill-loss swapped sequence must remain feasible')
+  assert.deepEqual(afterWarnSwap.sequence, warnEv.swappedSeq, 'preferredSequence must honor skill-loss swap')
+
+  // Swapping onto an already-pinned non-Iconic target level must be allowed and update the pin,
+  // and re-optimizing without preferredSequence must still keep the dropped class pinned at toLevel
+  const pinnedTargetCfg: TrPlannerConfig = {
+    ...CFG_DWARF_1TUMBLE,
+    pinnedLevels: {
+      1: warnEv.swappedSeq![0],
+      [warnTargetLv]: warnEv.swappedSeq![warnTargetLv - 1],
+    },
+  }
+  const reoptNoPref = optimizeTrPlan(pinnedTargetCfg, assignFeatsToSequence)
+  assert.equal(reoptNoPref.feasible, true, 'Re-optimizing with pinned swapped levels must succeed')
+  assert.equal(
+    reoptNoPref.sequence[warnTargetLv - 1],
+    warnEv.swappedSeq![warnTargetLv - 1],
+    'Dropped class must remain pinned at toLevel even after full re-optimization',
+  )
+  const swapOntoPinnedMap = evaluateClassLevelSwaps(1, afterWarnSwap, pinnedTargetCfg, assignFeatsToSequence)
+  const swapOntoPinnedEv = swapOntoPinnedMap.get(warnTargetLv)
+  assert.ok(swapOntoPinnedEv?.allowed, 'Swapping onto an already-pinned non-Iconic level must be allowed')
+  assert.ok(
+    swapOntoPinnedEv?.reason.includes(`updates Lv ${warnTargetLv} pin`),
+    'Swapping onto a pinned target must disclose pin update in reason',
   )
 
   // Iconic Lv 1 swap must be rejected
@@ -439,20 +535,8 @@ function runPhase2Tests() {
   )
   console.log('PASS Phase 2 Prereq chain & constraint-preserving class swaps')
 
-  // 11. Regression tests from 5-model review:
-  // 11a. milestone.maxCharacterLevel must never be violated in exact mode
-  const tightMilestoneCfg: TrPlannerConfig = {
-    ...TR_PLANNER_PRESETS[2].config,
-    milestone: { classId: 'wizard', classLevel: 16, maxCharacterLevel: 17 },
-  }
-  const rTight = optimizeTrPlan(tightMilestoneCfg, assignFeatsToSequence)
-  assert.equal(rTight.feasible, true, 'Wizard 16 by Lv 17 must be feasible')
-  assert.ok(
-    (rTight.milestoneReachedLevel ?? 99) <= 17,
-    `Milestone must be reached by Lv <= 17, got ${rTight.milestoneReachedLevel}`,
-  )
-
-  // 11b. Large split (>80k perms) with combined milestone + feat constraints must succeed
+  // 11. Regression tests:
+  // 11a. Large split (>80k perms) with feat constraints must succeed
   const largeSplitCfg: TrPlannerConfig = {
     raceId: 'dwarf',
     startingAbilities: { ...DEFAULT_STARTING_ABILITIES, int: 12 },
@@ -465,17 +549,15 @@ function runPhase2Tests() {
     ],
     skillPriorities: [{ skillId: 'search', targetRank: 'max' }],
     pinnedLevels: {},
-    milestone: { classId: 'monk', classLevel: 5, maxCharacterLevel: 8 },
-    requiredFeats: [{ featId: 'wf_slashing' }, { featId: 'ws_slashing', maxLevel: 9 }],
+    requiredFeats: [{ featId: 'wf_slashing' }, { featId: 'ws_slashing' }],
     customFeats: [],
   }
   const rLarge = optimizeTrPlan(largeSplitCfg, assignFeatsToSequence)
-  assert.equal(rLarge.feasible, true, '10 Rog / 5 Mnk / 5 Ftr with Monk 5 <= 8 and WS <= 9 must be feasible')
-  assert.ok((rLarge.milestoneReachedLevel ?? 99) <= 8, 'Monk 5 must be reached by Lv <= 8')
+  assert.equal(rLarge.feasible, true, '10 Rog / 5 Mnk / 5 Ftr with WF + WS must be feasible')
 
-  // 11e. Combat style mutual exclusion & validateConfig direct assertions
+  // 11b. Combat style mutual exclusion & validateConfig direct assertions
   const dualStyleCfg: TrPlannerConfig = {
-    ...dmPreset.config,
+    ...CFG_DWARF_SHIELD_DM,
     requiredFeats: [{ featId: 'thf' }, { featId: 'twf' }],
   }
   assert.equal(
@@ -484,7 +566,7 @@ function runPhase2Tests() {
     'THF + TWF together must be rejected',
   )
   const badSplitVal = validateConfig({
-    ...TR_PLANNER_PRESETS[0].config,
+    ...CFG_DWARF_1TUMBLE,
     classSplit: [
       { classId: 'fighter', levels: 10 },
       { classId: 'dragon_lord', levels: 10 },
@@ -494,7 +576,7 @@ function runPhase2Tests() {
 
   // 11c. Non-repeatable duplicate feat and exceeding maxRepeats must be rejected
   const dupFeatCfg: TrPlannerConfig = {
-    ...dmPreset.config,
+    ...CFG_DWARF_SHIELD_DM,
     requiredFeats: [{ featId: 'dodge' }, { featId: 'dodge' }],
   }
   assert.equal(
@@ -503,7 +585,7 @@ function runPhase2Tests() {
     'Duplicate non-repeatable feat must be rejected',
   )
   const overRepeatCfg: TrPlannerConfig = {
-    ...dmPreset.config,
+    ...CFG_DWARF_SHIELD_DM,
     requiredFeats: [
       { featId: 'toughness' },
       { featId: 'toughness' },
@@ -517,30 +599,35 @@ function runPhase2Tests() {
     'Exceeding Toughness maxRepeats (3) must be rejected',
   )
 
-  // 11d. URL codec & sanitizeTrPlannerConfig round-trip + malformed/prototype-pollution defense
-  const encoded = encodeTrPlanConfig(TR_PLANNER_PRESETS[0].config)
+  // 11d. URL codec & sanitizeTrPlannerConfig round-trip + Tumble 1/10/20 + prototype-pollution defense
+  const encoded = encodeTrPlanConfig(CFG_DWARF_1TUMBLE)
   const decoded = decodeTrPlanConfig(encoded)
   assert.ok(decoded, 'Valid encoded config must decode cleanly')
-  assert.equal(decoded!.raceId, TR_PLANNER_PRESETS[0].config.raceId)
+  assert.equal(decoded!.raceId, CFG_DWARF_1TUMBLE.raceId)
   assert.equal(sanitizeTrPlannerConfig(null), null)
   assert.equal(sanitizeTrPlannerConfig({ classSplit: [], skillPriorities: [] }), null)
   const sanitized = sanitizeTrPlannerConfig({
     raceId: '__proto__',
     classSplit: [{ classId: 'constructor', levels: 99 }, { classId: 'artificer', levels: 20 }],
-    skillPriorities: [{ skillId: 'toString', targetRank: 'max' }, { skillId: 'umd', targetRank: 999 }],
+    skillPriorities: [
+      { skillId: 'toString', targetRank: 'max' },
+      { skillId: 'umd', targetRank: 999 },
+      { skillId: 'tumble', targetRank: 999 },
+    ],
     pinnedLevels: { __proto__: 'artificer', 1: 'artificer', 99: 'artificer' },
   })
   assert.ok(sanitized, 'Partially valid payload should sanitize cleanly')
-  assert.equal(sanitized!.raceId, TR_PLANNER_PRESETS[0].config.raceId)
+  assert.equal(sanitized!.raceId, CFG_DWARF_1TUMBLE.raceId)
   assert.equal(sanitized!.classSplit.length, 1)
   assert.equal(sanitized!.classSplit[0].classId, 'artificer')
-  assert.equal(sanitized!.skillPriorities.length, 1)
-  assert.equal(sanitized!.skillPriorities[0].targetRank, 23)
-  console.log('PASS Phase 2 Review regression tests (milestone, large split, repeats, sanitizer)')
+  assert.equal(sanitized!.skillPriorities.length, 2)
+  assert.equal(sanitized!.skillPriorities[0].targetRank, 'max', 'Non-tumble skill always normalizes to max')
+  assert.equal(sanitized!.skillPriorities[1].targetRank, 20, 'Tumble 999 snaps to 20')
+  console.log('PASS Phase 2 Regression tests (large split, repeats, sanitizer, Tumble breakpoints)')
 
   // 12. Dragging the only Wizard level when Quicken Spell is pinned to its Wiz Bonus slot
   const wizQuickenBase: TrPlannerConfig = {
-    ...TR_PLANNER_PRESETS[0].config,
+    ...CFG_DWARF_1TUMBLE,
     requiredFeats: [{ featId: 'quicken' }],
   }
   const rWizInit = optimizeTrPlan(wizQuickenBase, assignFeatsToSequence)
@@ -586,32 +673,12 @@ function runPhase2Tests() {
   assert.equal(quickenAfter.pool, 'wizard', 'Quicken Spell must stay in the Wizard Bonus slot')
   console.log(`PASS Phase 2 Dragging Wizard 1 remaps pinned Quicken Spell (Lv ${wizLv} -> Lv ${newWizLv})`)
 
-  // 12b. pinSlotIndex follows the new Wizard Bonus slot; maxLevel below the new level is cleared;
-  //      'any'-pool pins stay put; no pins => same array identity
+  // 12b. pinSlotIndex follows the new Wizard Bonus slot; 'any'-pool pins stay put; no pins => same array identity
   const newWizSlot = rAfterWizSwap.rows[newWizLv - 1].availableFeatSlots.find((s) => s.pool === 'wizard')!
   assert.equal(
     wizSwapEv.adjustedRequiredFeats![0].pinSlotIndex,
     newWizSlot.slotIndex,
     'pinSlotIndex must equal the new Wizard Bonus slot index',
-  )
-  const maxLvCfg: TrPlannerConfig = {
-    ...wizPinnedCfg,
-    requiredFeats: [{ featId: 'quicken', pinLevel: wizLv, pinSlotIndex: wizSlot.slotIndex, maxLevel: wizLv }],
-  }
-  const rMaxLv = optimizeTrPlan(maxLvCfg, assignFeatsToSequence)
-  assert.equal(rMaxLv.feasible, true, 'Wizard 1 pinned with maxLevel = wizLv must be feasible')
-  const maxLvSwap = Array.from(
-    evaluateClassLevelSwaps(wizLv, rMaxLv, maxLvCfg, assignFeatsToSequence).entries(),
-  ).find(([lv, ev]) => ev.mode === 'swap' && lv > wizLv)
-  assert.ok(maxLvSwap, 'Expected at least one valid later-level swap for Wizard 1')
-  assert.equal(
-    maxLvSwap[1].adjustedRequiredFeats![0].maxLevel,
-    undefined,
-    'maxLevel below the new level must be cleared',
-  )
-  assert.ok(
-    maxLvSwap[1].reason.includes('pinned feat max level cleared'),
-    'Swap reason must disclose cleared maxLevel',
   )
 
   const generalPinCfg: TrPlannerConfig = {
@@ -641,7 +708,285 @@ function runPhase2Tests() {
     }
   }
   assert.ok(checkedNoPinSwap, 'Expected at least one valid swap with unpinned feat')
-  console.log('PASS Phase 2 Remap polish (pinSlotIndex, maxLevel clear, any-pool, identity)')
+  console.log('PASS Phase 2 Remap polish (pinSlotIndex, any-pool, identity)')
+
+  // 13. Mid-TR Resume (Current Progress): Dwarf 14 INT / +8 tome, Lv 9 (8 Arti / 1 Wiz),
+  //     current ranks: 12 DD, 1 Intim, 6 Jump, 7 OL, 12 Search, 6 Tumble, 12 UMD -> optimize Lv 10-20
+  const midTrCfg: TrPlannerConfig = {
+    ...CFG_DWARF_10TUMBLE,
+    startingAbilities: { ...DEFAULT_STARTING_ABILITIES, int: 14 },
+    currentProgress: {
+      currentLevel: 9,
+      takenClassLevels: { artificer: 8, wizard: 1 },
+      currentSkillHalfRanks: {
+        disable_device: 24,
+        intimidate: 2,
+        jump: 12,
+        open_lock: 14,
+        search: 24,
+        tumble: 12,
+        umd: 24,
+      },
+    },
+  }
+  const rMid = optimizeTrPlan(midTrCfg, assignFeatsToSequence)
+  assert.equal(rMid.feasible, true, 'Mid-TR Lv 10-20 plan must be feasible')
+  assert.equal(rMid.totalPointsGranted, 85, 'Remaining Lv 10-20 skill points must be 85')
+  assert.equal(getAchieved(rMid, 'intimidate'), 23, 'Mid-TR Intimidate must reach 23')
+  assert.equal(getAchieved(rMid, 'search'), 23, 'Mid-TR Search must reach 23')
+  assert.equal(getAchieved(rMid, 'disable_device'), 23, 'Mid-TR Disable Device must reach 23')
+  assert.equal(getAchieved(rMid, 'jump'), 11, 'Mid-TR Jump must reach 11')
+  assert.equal(getAchieved(rMid, 'umd'), 23, 'Mid-TR UMD must reach 23')
+  assert.equal(getAchieved(rMid, 'tumble'), 10, 'Mid-TR Tumble must reach 10')
+  assert.equal(getAchieved(rMid, 'open_lock'), 18, 'Mid-TR Open Lock must reach proven max 18')
+  assert.equal(rMid.rows[8].isCompleted, true, 'Lv 9 row must be marked completed')
+  assert.equal(rMid.rows[9].isCompleted, false, 'Lv 10 row must be optimizable')
+  const midSwapMap = evaluateClassLevelSwaps(10, rMid, midTrCfg, assignFeatsToSequence)
+  assert.equal(midSwapMap.get(9)?.allowed, false, 'Swapping into completed Lv 9 must be blocked')
+  const midEncoded = encodeTrPlanConfig(midTrCfg)
+  const midDecoded = decodeTrPlanConfig(midEncoded)
+  assert.equal(midDecoded?.currentProgress?.currentLevel, 9, 'currentProgress must round-trip in URL codec')
+  assert.equal(
+    midDecoded?.currentProgress?.currentSkillHalfRanks.open_lock,
+    14,
+    'currentSkillHalfRanks must round-trip in URL codec',
+  )
+  console.log('PASS Phase 2 Mid-TR Resume (Lv 10-20 exact optimum 23/23/23/11/23/10/18, locked prefix, codec)')
+
+  // 13b. Mid-TR Resume with already-taken feats (prereq satisfaction + future-only scheduling)
+  const midTrWithFeatsCfg: TrPlannerConfig = {
+    ...midTrCfg,
+    requiredFeats: [
+      { featId: 'dm_warding' },
+      { featId: 'shield_mastery' },
+      { featId: 'ism' },
+      { featId: 'shield_deflection' },
+      { featId: 'gsm' },
+      { featId: 'quicken' },
+      { featId: 'maximize' },
+      { featId: 'insightful_reflexes' },
+    ],
+    currentProgress: {
+      ...midTrCfg.currentProgress!,
+      takenFeatIds: [
+        'dm_warding',
+        'shield_mastery',
+        'ism',
+        'quicken',
+        'maximize',
+        'insightful_reflexes',
+      ],
+    },
+  }
+  const rMidFeats = optimizeTrPlan(midTrWithFeatsCfg, assignFeatsToSequence)
+  assert.equal(rMidFeats.feasible, true, 'Mid-TR with takenFeatIds must be feasible')
+  const midFeatMap = new Map(rMidFeats.featAssignment!.assignments.map((f) => [f.featId, f]))
+  assert.equal(midFeatMap.get('ism')?.isAlreadyTaken, true, 'ISM must be marked already taken')
+  assert.ok(
+    (midFeatMap.get('shield_deflection')?.level ?? 0) >= 10,
+    'Untaken Shield Deflection must be scheduled at Lv >= 10',
+  )
+  assert.ok(
+    (midFeatMap.get('gsm')?.level ?? 0) >= 10,
+    'Untaken GSM must be scheduled at Lv >= 10',
+  )
+  const midGsmRow = rMidFeats.rows[midFeatMap.get('gsm')!.level - 1]
+  assert.ok(midGsmRow.bab >= 13, `Mid-TR GSM requires BAB >= 13, got ${midGsmRow.bab}`)
+  const sdFeat = midFeatMap.get('shield_deflection')!
+  const sdSlot = rMidFeats.rows[sdFeat.level - 1].availableFeatSlots.find((s) => s.slotIndex === sdFeat.slotIndex)!
+  const completedLv9Slot = rMidFeats.rows[8].availableFeatSlots[0]
+  const dropIntoCompleted = evaluateFeatSlotDrop(
+    sdFeat,
+    sdSlot,
+    completedLv9Slot,
+    undefined,
+    rMidFeats.rows,
+    midTrWithFeatsCfg,
+    featMap,
+  )
+  assert.equal(dropIntoCompleted.allowed, false, 'Dragging a feat into completed Lv 9 must be blocked')
+  const midFeatsDecoded = decodeTrPlanConfig(encodeTrPlanConfig(midTrWithFeatsCfg))
+  assert.deepEqual(
+    midFeatsDecoded?.currentProgress?.takenFeatIds,
+    midTrWithFeatsCfg.currentProgress!.takenFeatIds,
+    'takenFeatIds must round-trip in URL codec',
+  )
+  console.log('PASS Phase 2 Mid-TR Resume with takenFeatIds (prereqs, Lv 10-20 slots, drop lock, codec)')
+
+  // 13c. Mid-TR Resume strict prefix drag-and-drop (class reorder + taken feat reorder)
+  const midStrictCfg: TrPlannerConfig = {
+    ...midTrCfg,
+    requiredFeats: [
+      { featId: 'dm_warding' },
+      { featId: 'shield_mastery' },
+      { featId: 'ism' },
+      { featId: 'shield_deflection' },
+      { featId: 'gsm' },
+      { featId: 'quicken' },
+      { featId: 'maximize' },
+      { featId: 'insightful_reflexes' },
+    ],
+    currentProgress: {
+      ...midTrCfg.currentProgress!,
+      takenFeatIds: ['dm_warding', 'shield_mastery', 'quicken', 'maximize', 'insightful_reflexes'],
+    },
+  }
+  const rMidStrict = optimizeTrPlan(midStrictCfg, assignFeatsToSequence)
+  assert.equal(rMidStrict.feasible, true, 'Mid-TR strict prefix config must be feasible')
+  assert.equal(
+    rMidStrict.featAssignment?.prefixFeatsValid,
+    true,
+    'All 5 valid Lv 1-9 taken feats must be legally placed',
+  )
+
+  // Completed class swap within Lv 1-9: Lv 9 (Wiz 1) <-> Lv 7 (Arti 7) must succeed
+  const lv9Swaps = evaluateClassLevelSwaps(9, rMidStrict, midStrictCfg, assignFeatsToSequence)
+  assert.equal(lv9Swaps.get(10)?.allowed, false, 'Completed Lv 9 <-> future Lv 10 must be blocked')
+  const swap9to7 = lv9Swaps.get(7)
+  assert.equal(swap9to7?.allowed, true, 'Completed Lv 9 (Wiz) <-> Lv 7 (Arti) must be allowed')
+  assert.equal(swap9to7?.mode, 'swap', 'Completed Lv 9 <-> Lv 7 must be clean swap (not swap_warn)')
+
+  // Completed class swap into Lv 1 (Wiz 1 <-> Arti 1) must be STRICTLY blocked when Lv 9 baseline skill ranks become unaffordable
+  const tightBaselineCfg: TrPlannerConfig = {
+    ...midStrictCfg,
+    currentProgress: {
+      ...midStrictCfg.currentProgress!,
+      currentSkillHalfRanks: {
+        ...midStrictCfg.currentProgress!.currentSkillHalfRanks,
+        open_lock: 24, // 12 ranks -> needs 74 pts total (affordable with Arti Lv 1 = 78 pts, impossible with Wiz Lv 1 = 72 pts)
+      },
+    },
+  }
+  const rMidTight = optimizeTrPlan(tightBaselineCfg, assignFeatsToSequence)
+  assert.equal(rMidTight.feasible, true, 'Tight baseline Mid-TR config must be feasible')
+  const tightLv9Swaps = evaluateClassLevelSwaps(9, rMidTight, tightBaselineCfg, assignFeatsToSequence)
+  const swap9to1 = tightLv9Swaps.get(1)
+  assert.equal(
+    swap9to1?.allowed,
+    false,
+    'Swapping Wiz into Lv 1 must be strictly blocked because Lv 9 baseline skill ranks become unaffordable',
+  )
+
+  // Completed feat drag-and-drop within Lv 1-9:
+  const strictTakenMap = new Map(
+    rMidStrict.featAssignment!.assignments.filter((f) => f.isAlreadyTaken).map((f) => [f.featId, f]),
+  )
+  const smTaken = strictTakenMap.get('shield_mastery')!
+  const smSlot = rMidStrict.rows[smTaken.level - 1].availableFeatSlots.find(
+    (s) => s.slotIndex === smTaken.slotIndex,
+  )!
+  const wiz9Slot = rMidStrict.rows[8].availableFeatSlots.find((s) => s.pool === 'wizard')!
+  const smIntoWiz = evaluateFeatSlotDrop(
+    smTaken,
+    smSlot,
+    wiz9Slot,
+    rMidStrict.rows[8].feats.find((f) => !f.isAutoGranted && f.slotIndex === wiz9Slot.slotIndex),
+    rMidStrict.rows,
+    midStrictCfg,
+    featMap,
+  )
+  assert.equal(
+    smIntoWiz.allowed,
+    false,
+    'Moving non-metamagic Shield Mastery into Wiz 1 Bonus slot must be blocked',
+  )
+
+  const irTaken = strictTakenMap.get('insightful_reflexes')!
+  const irSlot = rMidStrict.rows[irTaken.level - 1].availableFeatSlots.find(
+    (s) => s.slotIndex === irTaken.slotIndex,
+  )!
+  const swapSmIr = evaluateFeatSlotDrop(
+    smTaken,
+    smSlot,
+    irSlot,
+    irTaken,
+    rMidStrict.rows,
+    midStrictCfg,
+    featMap,
+  )
+  assert.equal(
+    swapSmIr.allowed,
+    true,
+    'Swapping two valid general taken feats within Lv 1-9 must be allowed',
+  )
+  assert.equal(swapSmIr.mode, 'swap', 'Swapping Shield Mastery and Insightful Reflexes must be mode=swap')
+
+  // Codec round-trip for takenClassSequence and takenFeatPins
+  const reorderedCfg: TrPlannerConfig = {
+    ...midStrictCfg,
+    currentProgress: {
+      ...midStrictCfg.currentProgress!,
+      takenClassSequence: swap9to7!.swappedSeq!.slice(0, 9),
+      takenFeatPins: [
+        { level: 1, slotIndex: 0 },
+        { level: 3, slotIndex: 0 },
+        { level: 7, slotIndex: 0 },
+        null,
+        null,
+      ],
+    },
+  }
+  const decodedReordered = decodeTrPlanConfig(encodeTrPlanConfig(reorderedCfg))
+  assert.deepEqual(
+    decodedReordered?.currentProgress?.takenClassSequence,
+    reorderedCfg.currentProgress!.takenClassSequence,
+    'takenClassSequence must round-trip in URL codec',
+  )
+  assert.deepEqual(
+    decodedReordered?.currentProgress?.takenFeatPins,
+    reorderedCfg.currentProgress!.takenFeatPins,
+    'takenFeatPins must round-trip in URL codec',
+  )
+  console.log('PASS Phase 2 Mid-TR strict prefix drag-and-drop (class reorder, skill baseline guard, taken feat reorder, codec)')
+
+  // 13d. Review regression checks: repeatable feat in Mid-TR, codec security/null-pin, range subtraction
+  const repeatableMidCfg: TrPlannerConfig = {
+    ...midTrCfg,
+    requiredFeats: [{ featId: 'toughness' }, { featId: 'toughness' }],
+    currentProgress: {
+      ...midTrCfg.currentProgress!,
+      takenFeatIds: ['toughness'],
+    },
+  }
+  const rRepMid = optimizeTrPlan(repeatableMidCfg, assignFeatsToSequence)
+  assert.equal(rRepMid.feasible, true, 'Repeatable Toughness in Mid-TR must be feasible')
+  const toughnessAssignments = rRepMid.featAssignment!.assignments.filter((f) => f.featId === 'toughness')
+  assert.equal(
+    toughnessAssignments.length,
+    2,
+    'Second copy of repeatable Toughness must still be scheduled in Lv 10-20 (not dropped)',
+  )
+  assert.ok(
+    toughnessAssignments.some((f) => !f.isAlreadyTaken && f.level >= 10),
+    'Second Toughness copy must be scheduled at Lv >= 10',
+  )
+
+  // Security & codec guards: path traversal featId dropped, JSON null pin not coerced to Lv 1
+  const hostileRaw = {
+    ...DEFAULT_TR_PLANNER_CONFIG,
+    requiredFeats: [
+      { featId: '../../etc/passwd', pinLevel: null, pinSlotIndex: null },
+      { featId: 'toughness', pinLevel: null, pinSlotIndex: null },
+    ],
+  }
+  const sanitizedHostile = sanitizeTrPlannerConfig(hostileRaw)
+  assert.ok(sanitizedHostile, 'Sanitizer should recover valid parts of config')
+  assert.equal(sanitizedHostile!.requiredFeats.length, 1, 'Unknown/traversal featId must be dropped')
+  assert.equal(
+    sanitizedHostile!.requiredFeats[0].pinLevel,
+    undefined,
+    'JSON null pinLevel must not coerce to Lv 1',
+  )
+
+  // Adjacent collapsed ranges preset toggle subtraction
+  const mergedRanges = mergeLevelRanges([
+    { start: 1, end: 5 },
+    { start: 6, end: 15 },
+  ])
+  assert.deepEqual(mergedRanges, [{ start: 1, end: 15 }])
+  assert.equal(isRangeFullyCollapsed(mergedRanges, 1, 5), true)
+  assert.deepEqual(subtractLevelRange(mergedRanges, 1, 5), [{ start: 6, end: 15 }])
+  console.log('PASS Phase 2 Review regressions (repeatable Mid-TR feat, codec security/null pins, range subtract)')
 
   console.log('ALL PHASE 2 TESTS PASSED!')
 }

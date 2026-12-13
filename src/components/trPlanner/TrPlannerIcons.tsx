@@ -1,6 +1,6 @@
 import { Box, Chip, Stack } from '@mui/material'
 import { getContrastRatio } from '@mui/material/styles'
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import {
   GiBowArrow,
   GiCrossedSwords,
@@ -12,22 +12,24 @@ import {
 } from 'react-icons/gi'
 
 import { CLASS_MAP } from '@/domains/trPlanner/ddoData'
-import type { ClassId, FeatCategory, SkillId } from '@/domains/trPlanner/types'
+import type { AbilityId, ClassId, FeatCategory, SkillId } from '@/domains/trPlanner/types'
 
 export const BONUS_FEAT_BG = '#b39ddb'
 export const BONUS_FEAT_TEXT = '#140e24'
 export const BONUS_FEAT_BORDER = 'rgba(179, 157, 219, 0.65)'
 
-interface ClassIconProps {
-  classId: ClassId
-  size?: number
+const SAFE_ICON_ID_RE = /^[a-z0-9_-]+$/
+
+interface AssetIconProps {
+  src: string | null
+  size: number
+  objectFit?: 'contain' | 'cover'
+  fallback?: ReactNode
 }
 
-export function ClassIcon({ classId, size = 22 }: ClassIconProps) {
-  const [failedId, setFailedId] = useState<string | null>(null)
-  const cls = CLASS_MAP[classId]
-  const fileName = cls.baseClassId.replace(/_/g, '-')
-  const failed = failedId === classId
+function AssetIcon({ src, size, objectFit = 'contain', fallback }: AssetIconProps) {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null)
+  const showFallback = !src || failedSrc === src
   return (
     <Box
       component="span"
@@ -41,18 +43,45 @@ export function ClassIcon({ classId, size = 22 }: ClassIconProps) {
         alignItems: 'center',
         justifyContent: 'center',
         flexShrink: 0,
+        bgcolor: showFallback && fallback ? 'rgba(255, 255, 255, 0.12)' : 'transparent',
       }}
     >
-      {!failed && (
+      {showFallback ? (
+        fallback ?? null
+      ) : (
         <Box
           component="img"
-          src={`${import.meta.env.BASE_URL}class-icons/${fileName}.png`}
+          src={src}
           alt=""
-          sx={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }}
-          onError={() => setFailedId(classId)}
+          draggable={false}
+          sx={{
+            width: '100%',
+            height: '100%',
+            objectFit,
+            display: 'block',
+            pointerEvents: 'none',
+            userSelect: 'none',
+          }}
+          onError={() => setFailedSrc(src)}
         />
       )}
     </Box>
+  )
+}
+
+interface ClassIconProps {
+  classId: ClassId
+  size?: number
+}
+
+export function ClassIcon({ classId, size = 22 }: ClassIconProps) {
+  const cls = CLASS_MAP[classId]
+  const fileName = cls.baseClassId.replace(/_/g, '-')
+  return (
+    <AssetIcon
+      src={`${import.meta.env.BASE_URL}class-icons/${fileName}.png`}
+      size={size}
+    />
   )
 }
 
@@ -60,15 +89,43 @@ interface ClassChipProps {
   classId: ClassId
   label: string
   iconSize?: number
+  stacked?: boolean
 }
 
 /**
  * Renders a class badge with the class icon cleanly centered inside the pill label
  * (avoiding MUI Chip's default icon prop margins that clip/overflow on compact chips).
  */
-export function ClassChip({ classId, label, iconSize = 20 }: ClassChipProps) {
+export function ClassChip({ classId, label, iconSize = 20, stacked = false }: ClassChipProps) {
   const cls = CLASS_MAP[classId]
   const textColor = getContrastRatio(cls.color, '#111111') >= 4.5 ? '#111111' : '#ffffff'
+  if (stacked) {
+    return (
+      <Box
+        component="span"
+        sx={{
+          display: 'inline-flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 0.25,
+          px: 0.55,
+          py: 0.35,
+          minWidth: 46,
+          borderRadius: '8px',
+          bgcolor: cls.color,
+          color: textColor,
+          fontWeight: 700,
+          fontSize: '0.68rem',
+          lineHeight: 1.05,
+          whiteSpace: 'nowrap',
+        }}
+      >
+        <ClassIcon classId={classId} size={iconSize} />
+        <span>{label}</span>
+      </Box>
+    )
+  }
   return (
     <Chip
       size="small"
@@ -94,39 +151,31 @@ export function ClassChip({ classId, label, iconSize = 20 }: ClassChipProps) {
   )
 }
 
+interface AbilityIconProps {
+  abilityId: AbilityId
+  size?: number
+}
+
+export function AbilityIcon({ abilityId, size = 22 }: AbilityIconProps) {
+  return (
+    <AssetIcon
+      src={`${import.meta.env.BASE_URL}ability-icons/${abilityId}.png`}
+      size={size}
+    />
+  )
+}
+
 interface SkillIconProps {
   skillId: SkillId
   size?: number
 }
 
 export function SkillIcon({ skillId, size = 22 }: SkillIconProps) {
-  const [failedId, setFailedId] = useState<string | null>(null)
-  const failed = failedId === skillId
   return (
-    <Box
-      component="span"
-      aria-hidden="true"
-      sx={{
-        width: size,
-        height: size,
-        borderRadius: '3px',
-        overflow: 'hidden',
-        display: 'inline-flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        flexShrink: 0,
-      }}
-    >
-      {!failed && (
-        <Box
-          component="img"
-          src={`${import.meta.env.BASE_URL}skill-icons/${skillId}.png`}
-          alt=""
-          sx={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }}
-          onError={() => setFailedId(skillId)}
-        />
-      )}
-    </Box>
+    <AssetIcon
+      src={`${import.meta.env.BASE_URL}skill-icons/${skillId}.png`}
+      size={size}
+    />
   )
 }
 
@@ -157,37 +206,14 @@ interface FeatIconProps {
 }
 
 export function FeatIcon({ featId, category, size = 22 }: FeatIconProps) {
-  const [failedFeatId, setFailedFeatId] = useState<string | null>(null)
-  const imgFailed = failedFeatId === featId
   const isCustom = featId.startsWith('custom_')
-
+  const isSafe = !isCustom && SAFE_ICON_ID_RE.test(featId)
   return (
-    <Box
-      component="span"
-      aria-hidden="true"
-      sx={{
-        width: size,
-        height: size,
-        borderRadius: '3px',
-        overflow: 'hidden',
-        display: 'inline-flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        flexShrink: 0,
-        bgcolor: imgFailed || isCustom ? 'rgba(255, 255, 255, 0.12)' : 'transparent',
-      }}
-    >
-      {imgFailed || isCustom ? (
-        <FeatFallbackGlyph category={category} size={size} />
-      ) : (
-        <Box
-          component="img"
-          src={`${import.meta.env.BASE_URL}feat-icons/${featId}.png`}
-          alt=""
-          sx={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-          onError={() => setFailedFeatId(featId)}
-        />
-      )}
-    </Box>
+    <AssetIcon
+      src={isSafe ? `${import.meta.env.BASE_URL}feat-icons/${featId}.png` : null}
+      size={size}
+      objectFit="cover"
+      fallback={<FeatFallbackGlyph category={category} size={size} />}
+    />
   )
 }

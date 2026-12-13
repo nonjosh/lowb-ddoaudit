@@ -129,7 +129,21 @@ export function useTrPlanSolver(
         config: targetConfig,
         preferredSequence,
       }
-      worker.postMessage(payload)
+      try {
+        worker.postMessage(payload)
+      } catch {
+        busyRef.current = false
+        try {
+          const result = solveTrPlan(targetConfig, preferredSequence)
+          setSolvedState({ config: targetConfig, result })
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Unexpected solver error.'
+          setSolvedState({
+            config: targetConfig,
+            result: createErrorPlanResult(`Solver error: ${msg}`),
+          })
+        }
+      }
     },
     [createWorker],
   )
@@ -143,16 +157,13 @@ export function useTrPlanSolver(
     const now = Date.now()
     const sinceLast = now - lastDispatchRef.current
     const isImmediate = immediateNextRef.current
-    const preferredSequence = preferredSeqRef.current
-    immediateNextRef.current = false
-    preferredSeqRef.current = undefined
-
-    const delay = isImmediate
-      ? Math.max(0, Math.min(40, throttleMs - sinceLast))
-      : Math.max(debounceMs, throttleMs - sinceLast)
+    const delay = isImmediate ? 0 : Math.max(debounceMs, throttleMs - sinceLast)
 
     debounceTimerRef.current = setTimeout(() => {
       debounceTimerRef.current = null
+      const preferredSequence = preferredSeqRef.current
+      immediateNextRef.current = false
+      preferredSeqRef.current = undefined
       dispatchSolve(config, preferredSequence)
     }, delay)
 

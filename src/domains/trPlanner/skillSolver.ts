@@ -2,6 +2,7 @@ import {
   CLASS_MAP,
   RACE_MAP,
   SKILL_MAP,
+  buildLockedPrefixFromProgress,
   getAbilityModifier,
   getAbilityScoreAtLevel,
   getBabFromClassCounts,
@@ -13,12 +14,12 @@ import {
   validateConfig,
 } from './ddoData'
 import { getFeatSlotsForSequence } from './featSolver'
+import { SkillAllocationEngine } from './skillAllocator'
 import type {
   ClassId,
   FeatAssignmentResult,
   LevelAllocationRow,
   LevelSkillSpend,
-  MilestoneTradeoffRow,
   RequiredFeatEntry,
   SkillAllocationResult,
   SkillFloor,
@@ -43,17 +44,6 @@ function compareScoreTuples(a: number[], b: number[]): number {
     if (a[i] !== b[i]) return a[i] - b[i]
   }
   return a.length - b.length
-}
-
-function getMilestoneLevel(seq: ClassId[], classId: ClassId, classLevel: number): number {
-  let count = 0
-  for (let i = 0; i < seq.length; i++) {
-    if (seq[i] === classId) {
-      count += 1
-      if (count === classLevel) return i + 1
-    }
-  }
-  return 99
 }
 
 /**
@@ -88,6 +78,11 @@ export function allocateSkillsForSequence(
     return Math.max(0, desired) * 2
   })
 
+  const startLvIdx = config.currentProgress?.currentLevel ?? 0
+  const initHalf: number[] = allSkills.map((sid) =>
+    startLvIdx > 0 ? (config.currentProgress?.currentSkillHalfRanks[sid] ?? 0) : 0,
+  )
+
   // Precompute per-level budgets, gains, caps, and floors
   const pts: number[] = new Array(20)
   const rem: number[] = new Array(20)
@@ -99,7 +94,8 @@ export function allocateSkillsForSequence(
   for (let lv = 0; lv < 20; lv++) {
     const clsId = seq[lv]
     takenSoFar.add(clsId)
-    const p = getSkillPointsAtLevel(config, clsId, lv + 1)
+    const isCompleted = lv < startLvIdx
+    const p = isCompleted ? 0 : getSkillPointsAtLevel(config, clsId, lv + 1)
     pts[lv] = p
     rem[lv] = p
 
@@ -114,7 +110,7 @@ export function allocateSkillsForSequence(
     for (let s = 0; s < numSkills; s++) {
       const skillId = allSkills[s]
       capHalf[lv][s] = getMaxHalfRanksAtLevel(skillId, takenSoFar, lv + 1)
-      if (SKILL_MAP[skillId].trapClassOnly && !hasTrap) {
+      if (isCompleted || (SKILL_MAP[skillId].trapClassOnly && !hasTrap)) {
         gain[lv][s] = 0
       } else if (isClassSkill(clsId, skillId)) {
         gain[lv][s] = 2
@@ -125,10 +121,11 @@ export function allocateSkillsForSequence(
   }
 
   for (const fl of skillFloors) {
+    if (fl.level <= startLvIdx) continue
     const sIdx = skillIndexMap.get(fl.skillId)
     if (sIdx === undefined) continue
-    const startLv = Math.max(0, Math.min(19, fl.level - 1))
-    for (let lv = startLv; lv < 20; lv++) {
+    const floorStartLv = Math.max(startLvIdx, Math.min(19, fl.level - 1))
+    for (let lv = floorStartLv; lv < 20; lv++) {
       if (fl.minHalfRanks > floorHalf[lv][sIdx]) {
         floorHalf[lv][sIdx] = fl.minHalfRanks
       }
@@ -140,7 +137,7 @@ export function allocateSkillsForSequence(
 
   // Allocation state
   const x: number[][] = Array.from({ length: 20 }, () => new Array(numSkills).fill(0))
-  const cumHalf: number[][] = Array.from({ length: 20 }, () => new Array(numSkills).fill(0))
+  const cumHalf: number[][] = Array.from({ length: 20 }, () => initHalf.slice())
 
   const applyDelta = (lv: number, s: number, deltaPts: number) => {
     const dg = gain[lv][s] * deltaPts
@@ -523,6 +520,7 @@ export function allocateSkillsForSequence(
       sparePoints: rem[lv],
       feats: levelFeats,
       availableFeatSlots: levelSlots,
+      isCompleted: lv < startLvIdx,
     })
   }
 
@@ -677,6 +675,10 @@ function buildEffectivePins(config: TrPlannerConfig): Partial<Record<number, Cla
   if (race.forcedLevel1ClassId) {
     pins[1] = race.forcedLevel1ClassId
   }
+  const lockedPrefix = buildLockedPrefixFromProgress(config)
+  for (let i = 0; i < lockedPrefix.length; i++) {
+    pins[i + 1] = lockedPrefix[i]
+  }
   return pins
 }
 
@@ -692,15 +694,8 @@ function enumerateFeasibleSequences(
   const classIds = activeSplit.map((e) => e.classId)
   const remaining = activeSplit.map((e) => e.levels)
 
-  // Subtract pinned levels from remaining counts? No, check pins during DFS
-  const milestone = config.milestone
-  const milestoneIdx = milestone ? classIds.indexOf(milestone.classId) : -1
-  const milestoneTarget = milestone ? milestone.classLevel : 0
-  const milestoneMaxLv = milestone?.maxCharacterLevel
-
   const sequences: ClassId[][] = []
   const current: ClassId[] = new Array(20)
-  const taken = new Int32Array(classIds.length)
   let truncated = false
 
   const dfs = (lv: number) => {
@@ -716,14 +711,6 @@ function enumerateFeasibleSequences(
     const charLv = lv + 1
     const pinned = pins[charLv]
 
-    // Milestone pruning: can we still reach milestoneTarget by milestoneMaxLv?
-    if (milestoneIdx !== -1 && milestoneMaxLv !== undefined && taken[milestoneIdx] < milestoneTarget) {
-      if (charLv > milestoneMaxLv) return
-      const needed = milestoneTarget - taken[milestoneIdx]
-      const slotsLeftUntilMax = milestoneMaxLv - lv
-      if (needed > slotsLeftUntilMax) return
-    }
-
     for (let i = 0; i < classIds.length; i++) {
       if (remaining[i] <= 0) continue
       const clsId = classIds[i]
@@ -731,9 +718,7 @@ function enumerateFeasibleSequences(
 
       current[lv] = clsId
       remaining[i] -= 1
-      taken[i] += 1
       dfs(lv + 1)
-      taken[i] -= 1
       remaining[i] += 1
       if (truncated) return
     }
@@ -888,22 +873,17 @@ interface EvaluatedCandidate {
   seq: ClassId[]
   alloc: SkillAllocationResult
   featAssignment?: FeatAssignmentResult
-  milestoneLv: number
 }
 
 function isBetterCandidate(
   a: EvaluatedCandidate,
   b: EvaluatedCandidate | null,
-  hasMilestone: boolean,
 ): boolean {
   if (!b) return true
   const cmp = compareScoreTuples(a.alloc.scoreTuple, b.alloc.scoreTuple)
   if (cmp !== 0) return cmp > 0
   if (a.alloc.totalEffectiveRanks !== b.alloc.totalEffectiveRanks) {
     return a.alloc.totalEffectiveRanks > b.alloc.totalEffectiveRanks
-  }
-  if (hasMilestone && a.milestoneLv !== b.milestoneLv) {
-    return a.milestoneLv < b.milestoneLv
   }
   if (a.alloc.totalSparePoints !== b.alloc.totalSparePoints) {
     return a.alloc.totalSparePoints < b.alloc.totalSparePoints
@@ -923,7 +903,7 @@ function isBetterCandidate(
 export function optimizeTrPlan(
   config: TrPlannerConfig,
   featEvaluator?: FeatEvaluatorFn,
-  options?: { includeTradeoffs?: boolean; preferredSequence?: ClassId[] },
+  options?: { preferredSequence?: ClassId[] },
 ): TrPlanResult {
   const startTime = performance.now()
   const validation = validateConfig(config)
@@ -947,17 +927,18 @@ export function optimizeTrPlan(
 
   const pins = buildEffectivePins(config)
   const activeSplit = config.classSplit.filter((e) => e.levels > 0)
-  const rawPerms = multinomialCount(activeSplit.map((e) => e.levels))
-  const hasFeats = Boolean(featEvaluator && config.requiredFeats.length > 0)
-  const hasMilestone = Boolean(config.milestone)
+  const pinCountByClass = new Map<ClassId, number>()
+  for (const cls of Object.values(pins)) {
+    if (cls) pinCountByClass.set(cls, (pinCountByClass.get(cls) ?? 0) + 1)
+  }
+  const unpinnedCounts = activeSplit.map((e) => Math.max(0, e.levels - (pinCountByClass.get(e.classId) ?? 0)))
+  const rawPerms = multinomialCount(unpinnedCounts)
+  const hasTakenFeats = Boolean(
+    config.currentProgress && (config.currentProgress.takenFeatIds?.length ?? 0) > 0,
+  )
+  const hasFeats = Boolean(featEvaluator && (config.requiredFeats.length > 0 || hasTakenFeats))
 
   const evaluateSeq = (seq: ClassId[]): EvaluatedCandidate | null => {
-    const milestoneLv = config.milestone
-      ? getMilestoneLevel(seq, config.milestone.classId, config.milestone.classLevel)
-      : 99
-    if (config.milestone?.maxCharacterLevel !== undefined && milestoneLv > config.milestone.maxCharacterLevel) {
-      return null
-    }
     let featResult: FeatAssignmentResult | undefined
     let skillFloors: SkillFloor[] = []
     if (hasFeats && featEvaluator) {
@@ -967,14 +948,14 @@ export function optimizeTrPlan(
     }
     const alloc = allocateSkillsForSequence(seq, config, skillFloors, featResult)
     if (alloc.floorsMet === false) return null
-    return { seq, alloc, featAssignment: featResult, milestoneLv }
+    return { seq, alloc, featAssignment: featResult }
   }
 
   let best: EvaluatedCandidate | null = null
   let evaluatedCandidates = 0
   let solverMode: 'exact' | 'beam+swap' = 'exact'
 
-  // If preferredSequence (e.g. from a user's manual class swap) satisfies split, pins, milestone & feats,
+  // If preferredSequence (e.g. from a user's manual class swap) satisfies split, pins & feats,
   // honor it directly so the other 18 levels stay completely steady.
   let honorPreferred = false
   if (options?.preferredSequence && options.preferredSequence.length === 20) {
@@ -987,11 +968,7 @@ export function optimizeTrPlan(
     const pinsMatch = Object.entries(pins).every(
       ([lv, cls]) => !cls || pref[Number(lv) - 1] === cls,
     )
-    const milestoneOk =
-      config.milestone?.maxCharacterLevel === undefined ||
-      getMilestoneLevel(pref, config.milestone.classId, config.milestone.classLevel) <=
-        config.milestone.maxCharacterLevel
-    if (splitMatches && pinsMatch && milestoneOk) {
+    if (splitMatches && pinsMatch) {
       evaluatedCandidates += 1
       const prefCand = evaluateSeq(pref)
       if (prefCand) {
@@ -1004,54 +981,57 @@ export function optimizeTrPlan(
   if (!honorPreferred && rawPerms <= EXACT_ENUMERATION_LIMIT) {
     const { sequences, truncated } = enumerateFeasibleSequences(config, pins, EXACT_ENUMERATION_LIMIT)
     if (!truncated) {
-      // Band-stratified candidate selection: keep top representatives from EVERY INT/suffix band signature
-      const activeClassIds = activeSplit.map((e) => e.classId)
-      const byBand = new Map<string, Array<{ seq: ClassId[]; h: number; mLv: number }>>()
-
-      for (const seq of sequences) {
-        const sig = getBandSignature(seq, activeClassIds)
-        const entry = {
-          seq,
-          h: fastHeuristicScore(seq, config),
-          mLv: config.milestone
-            ? getMilestoneLevel(seq, config.milestone.classId, config.milestone.classLevel)
-            : 99,
+      if (sequences.length <= 400) {
+        // Small search space (e.g. mid-TR resume or heavily pinned): evaluate every sequence exhaustively
+        for (const seq of sequences) {
+          evaluatedCandidates += 1
+          const cand = evaluateSeq(seq)
+          if (!cand) continue
+          if (isBetterCandidate(cand, best)) {
+            best = cand
+          }
         }
-        const list = byBand.get(sig)
-        if (!list) {
-          byBand.set(sig, [entry])
-        } else {
-          list.push(entry)
+      } else {
+        // Band-stratified candidate selection: keep top representatives from EVERY INT/suffix band signature
+        const activeClassIds = activeSplit.map((e) => e.classId)
+        const byBand = new Map<string, Array<{ seq: ClassId[]; h: number }>>()
+
+        for (const seq of sequences) {
+          const sig = getBandSignature(seq, activeClassIds)
+          const entry = {
+            seq,
+            h: fastHeuristicScore(seq, config),
+          }
+          const list = byBand.get(sig)
+          if (!list) {
+            byBand.set(sig, [entry])
+          } else {
+            list.push(entry)
+          }
         }
-      }
 
-      const stratified: Array<{ seq: ClassId[]; h: number; mLv: number }> = []
-      const perBandLimit = hasFeats ? 3 : 2
-      for (const list of byBand.values()) {
-        list.sort((a, b) => {
-          if (b.h !== a.h) return b.h - a.h
-          return a.mLv - b.mLv
-        })
-        for (let i = 0; i < Math.min(perBandLimit, list.length); i++) {
-          stratified.push(list[i])
+        const stratified: Array<{ seq: ClassId[]; h: number }> = []
+        const perBandLimit = hasFeats ? 3 : 2
+        for (const list of byBand.values()) {
+          list.sort((a, b) => b.h - a.h)
+          for (let i = 0; i < Math.min(perBandLimit, list.length); i++) {
+            stratified.push(list[i])
+          }
         }
-      }
 
-      stratified.sort((a, b) => {
-        if (b.h !== a.h) return b.h - a.h
-        return a.mLv - b.mLv
-      })
+        stratified.sort((a, b) => b.h - a.h)
 
-      const evalLimit = hasFeats ? Math.min(stratified.length, 400) : Math.min(stratified.length, 120)
-      let featFeasibleCount = 0
-      for (let i = 0; i < stratified.length && evaluatedCandidates < evalLimit; i++) {
-        if (hasFeats && featFeasibleCount >= TOP_CANDIDATE_EVAL_LIMIT) break
-        evaluatedCandidates += 1
-        const cand = evaluateSeq(stratified[i].seq)
-        if (!cand) continue
-        featFeasibleCount += 1
-        if (isBetterCandidate(cand, best, hasMilestone)) {
-          best = cand
+        const evalLimit = hasFeats ? Math.min(stratified.length, 400) : Math.min(stratified.length, 120)
+        let featFeasibleCount = 0
+        for (let i = 0; i < stratified.length && evaluatedCandidates < evalLimit; i++) {
+          if (hasFeats && featFeasibleCount >= TOP_CANDIDATE_EVAL_LIMIT) break
+          evaluatedCandidates += 1
+          const cand = evaluateSeq(stratified[i].seq)
+          if (!cand) continue
+          featFeasibleCount += 1
+          if (isBetterCandidate(cand, best)) {
+            best = cand
+          }
         }
       }
     } else {
@@ -1071,14 +1051,10 @@ export function optimizeTrPlan(
   const deadline = startTime + (solverMode === 'beam+swap' ? LOCAL_SEARCH_TIME_BUDGET_MS : 120)
   for (const seed of seeds) {
     if (performance.now() >= deadline) break
-    if (config.milestone?.maxCharacterLevel !== undefined) {
-      const mLv = getMilestoneLevel(seed, config.milestone.classId, config.milestone.classLevel)
-      if (mLv > config.milestone.maxCharacterLevel) continue
-    }
     evaluatedCandidates += 1
     let current = evaluateSeq(seed)
     if (!current) continue
-    if (isBetterCandidate(current, best, hasMilestone)) {
+    if (isBetterCandidate(current, best)) {
       best = current
     }
 
@@ -1094,15 +1070,11 @@ export function optimizeTrPlan(
           const swapped = baseSeq.slice()
           swapped[i] = baseSeq[j]
           swapped[j] = baseSeq[i]
-          if (config.milestone?.maxCharacterLevel !== undefined) {
-            const mLv = getMilestoneLevel(swapped, config.milestone.classId, config.milestone.classLevel)
-            if (mLv > config.milestone.maxCharacterLevel) continue
-          }
           evaluatedCandidates += 1
           const cand = evaluateSeq(swapped)
-          if (cand && isBetterCandidate(cand, current, hasMilestone)) {
+          if (cand && isBetterCandidate(cand, current)) {
             current = cand
-            if (isBetterCandidate(current, best, hasMilestone)) {
+            if (isBetterCandidate(current, best)) {
               best = current
             }
             improved = true
@@ -1130,8 +1102,8 @@ export function optimizeTrPlan(
       elapsedMs: Math.round(performance.now() - startTime),
       diagnostics: [
         hasFeats
-          ? 'No valid 1–20 class order satisfies all pinned levels, milestones, and required feat prerequisites.'
-          : 'No valid 1–20 class order satisfies all pinned levels and milestone constraints.',
+          ? 'No valid 1–20 class order satisfies all pinned levels and required feat prerequisites.'
+          : 'No valid 1–20 class order satisfies all pinned levels.',
       ],
     }
   }
@@ -1141,7 +1113,7 @@ export function optimizeTrPlan(
     finalCounts[c] = (finalCounts[c] ?? 0) + 1
   }
 
-  const result: TrPlanResult = {
+  return {
     feasible: true,
     sequence: best.seq,
     rows: best.alloc.rows,
@@ -1150,75 +1122,212 @@ export function optimizeTrPlan(
     totalEffectiveRanks: best.alloc.totalEffectiveRanks,
     totalSparePoints: best.alloc.totalSparePoints,
     finalBab: getBabFromClassCounts(finalCounts),
-    milestoneReachedLevel: config.milestone ? best.milestoneLv : undefined,
     featAssignment: best.featAssignment,
     solverMode,
     evaluatedCandidates,
     elapsedMs: Math.round(performance.now() - startTime),
     diagnostics: validation.warnings,
   }
-
-  if (options?.includeTradeoffs && config.milestone) {
-    result.milestoneTradeoffs = computeMilestoneTradeoffs(
-      config,
-      featEvaluator,
-      config.milestone.maxCharacterLevel === undefined ? result : undefined,
-    )
-  }
-
-  return result
-}
-
-/**
- * Computes the Pareto trade-off table for reaching `config.milestone` at
- * `classLevel`, `classLevel + 1`, ..., up to the unconstrained optimal milestone level.
- */
-export function computeMilestoneTradeoffs(
-  config: TrPlannerConfig,
-  featEvaluator?: FeatEvaluatorFn,
-  unconstrainedResult?: TrPlanResult,
-): MilestoneTradeoffRow[] {
-  if (!config.milestone) return []
-  const { classId, classLevel } = config.milestone
-  const baseResult =
-    unconstrainedResult ??
-    optimizeTrPlan({ ...config, milestone: { classId, classLevel } }, featEvaluator, {
-      includeTradeoffs: false,
-    })
-
-  const maxTargetLv = Math.min(20, baseResult.milestoneReachedLevel ?? 20)
-  const rows: MilestoneTradeoffRow[] = []
-
-  for (let targetLv = classLevel; targetLv <= maxTargetLv; targetLv++) {
-    const subConfig: TrPlannerConfig = {
-      ...config,
-      milestone: { classId, classLevel, maxCharacterLevel: targetLv },
-    }
-    const res =
-      targetLv === baseResult.milestoneReachedLevel
-        ? baseResult
-        : optimizeTrPlan(subConfig, featEvaluator, { includeTradeoffs: false })
-
-    rows.push({
-      milestoneLevel: targetLv,
-      feasible: res.feasible,
-      sequence: res.sequence,
-      summaries: res.summaries,
-      totalEffectiveRanks: res.totalEffectiveRanks,
-      totalSparePoints: res.totalSparePoints,
-      result: res.feasible ? res : undefined,
-    })
-  }
-
-  return rows
 }
 
 export interface ClassSwapEvaluation {
   allowed: boolean
-  mode: 'self' | 'same_class' | 'swap' | 'invalid'
+  mode: 'self' | 'same_class' | 'swap' | 'swap_warn' | 'invalid'
   reason: string
   swappedSeq?: ClassId[]
   adjustedRequiredFeats?: RequiredFeatEntry[]
+  adjustedTakenFeatPins?: Array<{ level: number; slotIndex: number } | null>
+  effectiveRankDelta?: number
+}
+
+interface PrefixBaselineSkillCheck {
+  feasible: boolean
+  totalPointsGranted: number
+  achievedTotalHalf: number
+  reason?: string
+}
+
+/**
+ * Checks whether a candidate completed-level class prefix (`1..N`) can legally afford
+ * every existing skill rank in `config.currentProgress.currentSkillHalfRanks` using exact
+ * DDO skill point budgets, class/cross-class costs, per-level caps, and trap-skill unlocks.
+ */
+function checkPrefixAchievesBaselineSkills(
+  prefixSeq: ClassId[],
+  config: TrPlannerConfig,
+): PrefixBaselineSkillCheck {
+  const L = prefixSeq.length
+  let totalPointsGranted = 0
+  const pts = new Array<number>(L)
+  for (let lv = 0; lv < L; lv++) {
+    const p = getSkillPointsAtLevel(config, prefixSeq[lv], lv + 1)
+    pts[lv] = p
+    totalPointsGranted += p
+  }
+
+  const baseline = config.currentProgress?.currentSkillHalfRanks
+  if (!baseline || L === 0) {
+    return { feasible: true, totalPointsGranted, achievedTotalHalf: 0 }
+  }
+
+  const prefixSet = new Set<ClassId>(prefixSeq)
+  const entries: Array<{ skillId: SkillId; targetHalf: number }> = []
+  for (const [k, v] of Object.entries(baseline)) {
+    const sid = k as SkillId
+    if (!Object.prototype.hasOwnProperty.call(SKILL_MAP, sid)) continue
+    const half = v ?? 0
+    if (half > 0) entries.push({ skillId: sid, targetHalf: half })
+  }
+  if (entries.length === 0) {
+    return { feasible: true, totalPointsGranted, achievedTotalHalf: 0 }
+  }
+
+  // Order most-constrained skills first: trap-only, then cross-class-only, then highest target
+  entries.sort((a, b) => {
+    const trapA = SKILL_MAP[a.skillId].trapClassOnly ? 0 : 1
+    const trapB = SKILL_MAP[b.skillId].trapClassOnly ? 0 : 1
+    if (trapA !== trapB) return trapA - trapB
+    const everA = Array.from(prefixSet).some((c) => isClassSkill(c, a.skillId)) ? 1 : 0
+    const everB = Array.from(prefixSet).some((c) => isClassSkill(c, b.skillId)) ? 1 : 0
+    if (everA !== everB) return everA - everB
+    return b.targetHalf - a.targetHalf
+  })
+
+  const numSkills = entries.length
+  const gain: number[][] = Array.from({ length: L }, () => new Array(numSkills).fill(0))
+  const capHalf: number[][] = Array.from({ length: L }, () => new Array(numSkills).fill(0))
+
+  const takenSoFar = new Set<ClassId>()
+  for (let lv = 0; lv < L; lv++) {
+    const clsId = prefixSeq[lv]
+    takenSoFar.add(clsId)
+    let hasTrap = false
+    for (const c of takenSoFar) {
+      if (isTrapCapableClass(c)) {
+        hasTrap = true
+        break
+      }
+    }
+    for (let s = 0; s < numSkills; s++) {
+      const sid = entries[s].skillId
+      capHalf[lv][s] = getMaxHalfRanksAtLevel(sid, takenSoFar, lv + 1)
+      if (SKILL_MAP[sid].trapClassOnly && !hasTrap) {
+        gain[lv][s] = 0
+      } else if (isClassSkill(clsId, sid)) {
+        gain[lv][s] = 2
+      } else {
+        gain[lv][s] = 1
+      }
+    }
+  }
+
+  const engine = new SkillAllocationEngine({
+    numLevels: L,
+    numSkills,
+    pts,
+    gain,
+    capHalf,
+  })
+  const descOrder = Array.from({ length: L }, (_, i) => L - 1 - i)
+  const ascOrder = Array.from({ length: L }, (_, i) => i)
+
+  for (let s = 0; s < numSkills; s++) {
+    const goal = entries[s].targetHalf
+    while (engine.cumHalf[L - 1][s] < goal) {
+      const need = goal - engine.cumHalf[L - 1][s]
+      let added = -1
+      if (need >= 2) {
+        added = engine.addSinglePoint(s, 2, s, descOrder)
+        if (added === -1) added = engine.addSinglePointViaDowngrade(s, 2, s, () => ascOrder)
+        if (added === -1) {
+          // Spend 2 cross-class pts atomically so partial +0.5 rank is rolled back if 2nd pt fails
+          const snap = engine.snapshot()
+          const c1 = engine.addSinglePoint(s, 1, s, ascOrder)
+          const c2 =
+            c1 !== -1
+              ? engine.addSinglePoint(s, 1, s, ascOrder)
+              : -1
+          if (c1 !== -1 && c2 !== -1) {
+            added = c2
+          } else {
+            engine.restore(snap)
+            const d1 = engine.addSinglePointViaDowngrade(s, 1, s, () => ascOrder)
+            const d2 = d1 !== -1 ? engine.addSinglePointViaDowngrade(s, 1, s, () => ascOrder) : -1
+            if (d1 !== -1 && d2 !== -1) {
+              added = d2
+            } else {
+              engine.restore(snap)
+            }
+          }
+        }
+      } else {
+        added = engine.addSinglePoint(s, 1, s, ascOrder)
+        if (added === -1) added = engine.addSinglePoint(s, 2, s, descOrder)
+        if (added === -1) added = engine.addSinglePointViaDowngrade(s, 1, s, () => ascOrder)
+        if (added === -1) added = engine.addSinglePointViaDowngrade(s, 2, s, () => ascOrder)
+      }
+      if (added === -1) break
+    }
+  }
+
+  let achievedTotalHalf = 0
+  let firstShortReason: string | undefined
+  for (let s = 0; s < numSkills; s++) {
+    const got = Math.min(engine.cumHalf[L - 1][s], entries[s].targetHalf)
+    achievedTotalHalf += got
+    if (engine.cumHalf[L - 1][s] < entries[s].targetHalf && !firstShortReason) {
+      const fmt = (h: number) => (h % 2 === 0 ? String(h / 2) : (h / 2).toFixed(1))
+      firstShortReason = `Breaks existing Lv ${L} skill ranks: cannot afford ${SKILL_MAP[entries[s].skillId].shortName} ${fmt(entries[s].targetHalf)} (only reaches ${fmt(engine.cumHalf[L - 1][s])})`
+    }
+  }
+
+  return {
+    feasible: !firstShortReason,
+    totalPointsGranted,
+    achievedTotalHalf,
+    ...(firstShortReason ? { reason: firstShortReason } : {}),
+  }
+}
+
+function remapTakenFeatPinsForSwap(
+  currentResult: TrPlanResult,
+  candidateSeq: ClassId[],
+  config: TrPlannerConfig,
+): Array<{ level: number; slotIndex: number } | null> | undefined {
+  const cp = config.currentProgress
+  if (!cp?.takenFeatPins || !cp.takenFeatPins.some((p) => p !== null)) {
+    return cp?.takenFeatPins
+  }
+
+  const assignments = currentResult.featAssignment?.assignments ?? []
+  const { slots: candidateSlots } = getFeatSlotsForSequence(candidateSeq, config)
+
+  const newLevelByClassMilestone = new Map<string, number>()
+  const counts: Partial<Record<ClassId, number>> = {}
+  for (let i = 0; i < cp.currentLevel; i++) {
+    const clsId = candidateSeq[i]
+    const nextLv = (counts[clsId] ?? 0) + 1
+    counts[clsId] = nextLv
+    newLevelByClassMilestone.set(`${clsId}:${nextLv}`, i + 1)
+  }
+
+  return cp.takenFeatPins.map((pin, idx) => {
+    if (!pin) return null
+    const expectedFeatId = cp.takenFeatIds?.[idx]
+    const curAssigned = assignments.find(
+      (a) => a.isAlreadyTaken && a.takenIndex === idx && (!expectedFeatId || a.featId === expectedFeatId),
+    )
+    if (!curAssigned || curAssigned.pool === 'any') return pin
+    const curRow = currentResult.rows[curAssigned.level - 1]
+    if (!curRow) return pin
+    const newLv = newLevelByClassMilestone.get(`${curRow.classId}:${curRow.classLevel}`)
+    if (newLv === undefined || newLv === pin.level || newLv > cp.currentLevel) return pin
+    const matchingSlot = candidateSlots.find(
+      (s) => s.level === newLv && s.pool === curAssigned.pool,
+    )
+    if (!matchingSlot) return pin
+    return { level: newLv, slotIndex: matchingSlot.slotIndex }
+  })
 }
 
 /**
@@ -1277,21 +1386,21 @@ function remapBonusSlotFeatPinsForSwap(
     if (!matchingSlot) return entry
 
     // When a class milestone actually moves to a different level, update pinLevel and
-    // pinSlotIndex to follow that class bonus slot (clearing maxLevel if it would conflict).
+    // pinSlotIndex to follow that class bonus slot.
     return {
       ...entry,
       pinLevel: newLv,
       pinSlotIndex: matchingSlot.slotIndex,
-      maxLevel: entry.maxLevel !== undefined && entry.maxLevel < newLv ? undefined : entry.maxLevel,
     }
   })
 }
 
 /**
  * Evaluates swapping `fromLevel` with every `toLevel` (1..20) in `currentResult.sequence`.
- * A swap is allowed (green) only if it preserves Iconic Lv 1, non-pinned `toLevel`, milestone cap,
- * all feat selections/limitations (remapping class-bonus-slot feat pins to follow their class milestone),
- * and every skill's final effective rank (as well as total effective ranks).
+ * Blocks hard DDO rule violations (Iconic Lv 1, infeasible feat pools/prereqs, or unmet feat
+ * skill floors). Swapping onto a pinned `toLevel` is allowed and updates that pin on drop.
+ * Swaps that reduce effective skill ranks are still allowed (`mode: 'swap_warn'`) so the user
+ * sees a warning tooltip before dropping.
  */
 export function evaluateClassLevelSwaps(
   fromLevel: number,
@@ -1307,11 +1416,32 @@ export function evaluateClassLevelSwaps(
 
   const fromCls = seq[fromLevel - 1]
   const forcedL1 = RACE_MAP[config.raceId].forcedLevel1ClassId
-  const hasFeats = Boolean(featEvaluator && config.requiredFeats.length > 0)
+  const completedLv = config.currentProgress?.currentLevel ?? 0
+  const hasTakenFeats = Boolean(
+    config.currentProgress && (config.currentProgress.takenFeatIds?.length ?? 0) > 0,
+  )
+  const hasFeats = Boolean(featEvaluator && (config.requiredFeats.length > 0 || hasTakenFeats))
+  const fromIsCompleted = completedLv > 0 && fromLevel <= completedLv
+  const currentPrefixSkillCheck =
+    fromIsCompleted && config.currentProgress
+      ? checkPrefixAchievesBaselineSkills(seq.slice(0, completedLv), config)
+      : null
 
   for (let toLevel = 1; toLevel <= 20; toLevel++) {
     if (toLevel === fromLevel) {
       map.set(toLevel, { allowed: true, mode: 'self', reason: 'Current level' })
+      continue
+    }
+
+    const toIsCompleted = completedLv > 0 && toLevel <= completedLv
+    if (completedLv > 0 && fromIsCompleted !== toIsCompleted) {
+      const doneLv = fromIsCompleted ? fromLevel : toLevel
+      const futureLv = fromIsCompleted ? toLevel : fromLevel
+      map.set(toLevel, {
+        allowed: false,
+        mode: 'invalid',
+        reason: `Cannot swap completed Lv ${doneLv} with future Lv ${futureLv} (class counts at Lv ${completedLv} are fixed by Mid-TR)`,
+      })
       continue
     }
 
@@ -1330,36 +1460,33 @@ export function evaluateClassLevelSwaps(
       continue
     }
 
-    if (config.pinnedLevels[toLevel]) {
-      map.set(toLevel, {
-        allowed: false,
-        mode: 'invalid',
-        reason: `Lv ${toLevel} is pinned (unpin first to swap)`,
-      })
-      continue
-    }
+    const updatesTargetPin = !fromIsCompleted && Boolean(config.pinnedLevels[toLevel])
+    const pinSuffix = updatesTargetPin ? ` (updates Lv ${toLevel} pin)` : ''
 
     const candidateSeq = seq.slice()
     candidateSeq[fromLevel - 1] = toCls
     candidateSeq[toLevel - 1] = fromCls
 
-    if (config.milestone?.maxCharacterLevel !== undefined) {
-      const mLv = getMilestoneLevel(candidateSeq, config.milestone.classId, config.milestone.classLevel)
-      if (mLv > config.milestone.maxCharacterLevel) {
-        map.set(toLevel, {
-          allowed: false,
-          mode: 'invalid',
-          reason: `Delays ${CLASS_MAP[config.milestone.classId].shortName} ${config.milestone.classLevel} past Lv ${config.milestone.maxCharacterLevel}`,
-        })
-        continue
-      }
-    }
-
     const remappedFeats = hasFeats
       ? remapBonusSlotFeatPinsForSwap(currentResult, candidateSeq, config)
       : config.requiredFeats
-    const evalConfig: TrPlannerConfig =
-      remappedFeats === config.requiredFeats ? config : { ...config, requiredFeats: remappedFeats }
+    const remappedTakenPins = fromIsCompleted
+      ? remapTakenFeatPinsForSwap(currentResult, candidateSeq, config)
+      : config.currentProgress?.takenFeatPins
+
+    const evalConfig: TrPlannerConfig = {
+      ...config,
+      ...(remappedFeats !== config.requiredFeats ? { requiredFeats: remappedFeats } : {}),
+      ...(fromIsCompleted && config.currentProgress
+        ? {
+            currentProgress: {
+              ...config.currentProgress,
+              takenClassSequence: candidateSeq.slice(0, completedLv),
+              ...(remappedTakenPins !== undefined ? { takenFeatPins: remappedTakenPins } : {}),
+            },
+          }
+        : {}),
+    }
 
     let featRes: FeatAssignmentResult | undefined
     if (hasFeats && featEvaluator) {
@@ -1369,6 +1496,50 @@ export function evaluateClassLevelSwaps(
           allowed: false,
           mode: 'invalid',
           reason: featRes.failureReason || 'Breaks feat prerequisites or slot pools',
+        })
+        continue
+      }
+      if (
+        fromIsCompleted &&
+        currentResult.featAssignment?.prefixFeatsValid !== false &&
+        featRes.prefixFeatsValid === false
+      ) {
+        map.set(toLevel, {
+          allowed: false,
+          mode: 'invalid',
+          reason: featRes.prefixFailureReason || 'Breaks already-taken feat prerequisites or slot pools',
+        })
+        continue
+      }
+    }
+
+    if (fromIsCompleted && currentPrefixSkillCheck) {
+      const candPrefixSkillCheck = checkPrefixAchievesBaselineSkills(
+        candidateSeq.slice(0, completedLv),
+        evalConfig,
+      )
+      if (currentPrefixSkillCheck.feasible && !candPrefixSkillCheck.feasible) {
+        map.set(toLevel, {
+          allowed: false,
+          mode: 'invalid',
+          reason:
+            candPrefixSkillCheck.reason ||
+            `Breaks existing Lv ${completedLv} skill ranks`,
+        })
+        continue
+      }
+      if (
+        !currentPrefixSkillCheck.feasible &&
+        !candPrefixSkillCheck.feasible &&
+        (candPrefixSkillCheck.totalPointsGranted < currentPrefixSkillCheck.totalPointsGranted ||
+          candPrefixSkillCheck.achievedTotalHalf < currentPrefixSkillCheck.achievedTotalHalf)
+      ) {
+        map.set(toLevel, {
+          allowed: false,
+          mode: 'invalid',
+          reason:
+            candPrefixSkillCheck.reason ||
+            `Reduces Lv 1–${completedLv} skill points below current baseline`,
         })
         continue
       }
@@ -1390,37 +1561,63 @@ export function evaluateClassLevelSwaps(
       continue
     }
 
-    let droppedReason: string | null = null
+    const changedSkills: string[] = []
+    let hasSkillLoss = false
     for (let i = 0; i < currentResult.summaries.length; i++) {
       const cur = currentResult.summaries[i]
       const next = alloc.summaries[i]
-      if (!next || next.achievedEffective < cur.achievedEffective) {
-        droppedReason = `Loses ranks: ${SKILL_MAP[cur.skillId].name} ${cur.achievedEffective} → ${next?.achievedEffective ?? 0}`
-        break
+      const nextEff = next?.achievedEffective ?? 0
+      if (nextEff !== cur.achievedEffective) {
+        changedSkills.push(`${SKILL_MAP[cur.skillId].shortName} ${cur.achievedEffective}→${nextEff}`)
+        if (nextEff < cur.achievedEffective) {
+          hasSkillLoss = true
+        }
       }
     }
-    if (!droppedReason && alloc.totalEffectiveRanks < currentResult.totalEffectiveRanks) {
-      droppedReason = `Drops total effective ranks (${currentResult.totalEffectiveRanks} → ${alloc.totalEffectiveRanks})`
-    }
+    const effectiveRankDelta = alloc.totalEffectiveRanks - currentResult.totalEffectiveRanks
+    const diffText =
+      changedSkills.length <= 3
+        ? changedSkills.join(', ')
+        : `${changedSkills.slice(0, 3).join(', ')} (+${changedSkills.length - 3} more)`
 
-    if (droppedReason) {
+    if (hasSkillLoss || effectiveRankDelta < 0) {
+      if (fromIsCompleted) {
+        map.set(toLevel, {
+          allowed: false,
+          mode: 'invalid',
+          reason: `Strict Mid-TR limit: swap would lower skill ranks (${diffText || `${currentResult.totalEffectiveRanks}→${alloc.totalEffectiveRanks}`})`,
+        })
+        continue
+      }
+      const reason =
+        effectiveRankDelta < 0
+          ? `Skill loss (${effectiveRankDelta} eff): ${diffText || `${currentResult.totalEffectiveRanks}→${alloc.totalEffectiveRanks}`}${pinSuffix}`
+          : `Skill trade-off: ${diffText}${pinSuffix}`
       map.set(toLevel, {
-        allowed: false,
-        mode: 'invalid',
-        reason: droppedReason,
+        allowed: true,
+        mode: 'swap_warn',
+        swappedSeq: candidateSeq,
+        adjustedRequiredFeats: remappedFeats,
+        effectiveRankDelta,
+        reason,
       })
       continue
     }
 
-    const clearedMaxLevel = (remappedFeats ?? []).some(
-      (f, i) => f.maxLevel === undefined && config.requiredFeats[i]?.maxLevel !== undefined,
-    )
+    const baseReason = fromIsCompleted
+      ? `Reorder completed Lv ${fromLevel} (${CLASS_MAP[fromCls].shortName}) ↔ Lv ${toLevel} (${CLASS_MAP[toCls].shortName})`
+      : `Swap Lv ${fromLevel} (${CLASS_MAP[fromCls].shortName}) ↔ Lv ${toLevel} (${CLASS_MAP[toCls].shortName})`
     map.set(toLevel, {
       allowed: true,
       mode: 'swap',
       swappedSeq: candidateSeq,
       adjustedRequiredFeats: remappedFeats,
-      reason: `Swap Lv ${fromLevel} (${CLASS_MAP[fromCls].shortName}) ↔ Lv ${toLevel} (${CLASS_MAP[toCls].shortName}) — keeps all skills & feats${clearedMaxLevel ? ' (pinned feat max level cleared)' : ''}`,
+      ...(fromIsCompleted ? { adjustedTakenFeatPins: remappedTakenPins } : {}),
+      effectiveRankDelta,
+      reason:
+        effectiveRankDelta > 0
+          ? `${baseReason} (+${effectiveRankDelta} eff: ${diffText})${pinSuffix}`
+          : `${baseReason} — keeps all ${fromIsCompleted ? 'existing ' : ''}feats & skills${pinSuffix}`,
     })
   }
 

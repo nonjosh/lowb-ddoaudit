@@ -16,8 +16,6 @@ import {
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import AddIcon from '@mui/icons-material/Add'
-import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward'
-import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward'
 import AutoFixHighIcon from '@mui/icons-material/AutoFixHigh'
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline'
 import DragIndicatorIcon from '@mui/icons-material/DragIndicator'
@@ -96,13 +94,10 @@ interface SortableFeatRowProps {
   sortId: string
   entry: RequiredFeatEntry
   index: number
-  total: number
   def: DdoFeatDef
   featMap: Map<string, DdoFeatDef>
   assigned?: AssignedFeat
-  onMove: (index: number, delta: -1 | 1) => void
   onUnpinFeat?: (index: number) => void
-  onMaxLevelChange: (index: number, raw: string) => void
   onRemove: (index: number) => void
 }
 
@@ -110,13 +105,10 @@ function SortableFeatRow({
   sortId,
   entry,
   index,
-  total,
   def,
   featMap,
   assigned,
-  onMove,
   onUnpinFeat,
-  onMaxLevelChange,
   onRemove,
 }: SortableFeatRowProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
@@ -130,9 +122,11 @@ function SortableFeatRow({
   const prereqText = formatFeatPrereqs(def, featMap)
 
   const assignmentNote = assigned
-    ? assigned.isAutoGranted
-      ? `Auto-granted at Lv ${assigned.level} (${assigned.sourceLabel})`
-      : `Scheduled at Lv ${assigned.level} · ${assigned.sourceLabel}${entry.pinLevel ? ' (Pinned)' : ''}`
+    ? assigned.isAlreadyTaken
+      ? `Already taken (${assigned.sourceLabel})`
+      : assigned.isAutoGranted
+        ? `Auto-granted at Lv ${assigned.level} (${assigned.sourceLabel})`
+        : `Scheduled at Lv ${assigned.level} · ${assigned.sourceLabel}${entry.pinLevel ? ' (Pinned)' : ''}`
     : undefined
 
   return (
@@ -192,16 +186,32 @@ function SortableFeatRow({
             {assigned ? (
               <Chip
                 size="small"
-                color={assigned.isAutoGranted ? 'default' : assigned.pool === 'any' ? 'primary' : 'default'}
-                variant={assigned.isAutoGranted ? 'outlined' : 'filled'}
-                onDelete={entry.pinLevel !== undefined && onUnpinFeat ? () => onUnpinFeat(index) : undefined}
+                color={
+                  assigned.isAlreadyTaken
+                    ? 'secondary'
+                    : assigned.isAutoGranted
+                      ? 'default'
+                      : assigned.pool === 'any'
+                        ? 'primary'
+                        : 'default'
+                }
+                variant={assigned.isAlreadyTaken || !assigned.isAutoGranted ? 'filled' : 'outlined'}
+                onDelete={
+                  !assigned.isAlreadyTaken && entry.pinLevel !== undefined && onUnpinFeat
+                    ? () => onUnpinFeat(index)
+                    : undefined
+                }
                 label={
                   <Stack component="span" direction="row" alignItems="center" gap={0.4}>
-                    {entry.pinLevel !== undefined && <LockIcon sx={{ fontSize: 13 }} />}
+                    {(assigned.isAlreadyTaken || entry.pinLevel !== undefined) && (
+                      <LockIcon sx={{ fontSize: 13 }} />
+                    )}
                     <span>
-                      {assigned.isAutoGranted
-                        ? `Auto @ Lv ${assigned.level} (${assigned.sourceLabel})`
-                        : `Lv ${assigned.level} · ${assigned.sourceLabel}`}
+                      {assigned.isAlreadyTaken
+                        ? `Taken · ${assigned.sourceLabel}`
+                        : assigned.isAutoGranted
+                          ? `Auto @ Lv ${assigned.level} (${assigned.sourceLabel})`
+                          : `Lv ${assigned.level} · ${assigned.sourceLabel}`}
                     </span>
                   </Stack>
                 }
@@ -209,7 +219,7 @@ function SortableFeatRow({
                   height: 24,
                   fontSize: '0.72rem',
                   fontWeight: 700,
-                  ...(!assigned.isAutoGranted && assigned.pool !== 'any'
+                  ...(!assigned.isAutoGranted && !assigned.isAlreadyTaken && assigned.pool !== 'any'
                     ? {
                         bgcolor: BONUS_FEAT_BG,
                         color: BONUS_FEAT_TEXT,
@@ -267,52 +277,14 @@ function SortableFeatRow({
         </Box>
       </Stack>
 
-      <Stack
-        direction="row"
-        alignItems="center"
-        gap={0.75}
-        sx={{ ml: 'auto', flexShrink: 0 }}
+      <IconButton
+        size="small"
+        aria-label={`Remove ${def.name}`}
+        onClick={() => onRemove(index)}
+        sx={{ ml: 'auto', flexShrink: 0, p: 0.35 }}
       >
-        <TextField
-          size="small"
-          type="number"
-          label="By Lv ≤"
-          placeholder="20"
-          value={entry.maxLevel ?? ''}
-          onChange={(e) => onMaxLevelChange(index, e.target.value)}
-          slotProps={{ htmlInput: { min: 1, max: 20, style: { paddingTop: 5, paddingBottom: 5, fontSize: '0.8rem' } } }}
-          sx={{ width: 76 }}
-        />
-
-        <Stack direction="row" alignItems="center">
-          <IconButton
-            size="small"
-            aria-label={`Move ${def.name} up`}
-            disabled={index === 0}
-            onClick={() => onMove(index, -1)}
-            sx={{ p: 0.35 }}
-          >
-            <ArrowUpwardIcon fontSize="small" />
-          </IconButton>
-          <IconButton
-            size="small"
-            aria-label={`Move ${def.name} down`}
-            disabled={index === total - 1}
-            onClick={() => onMove(index, 1)}
-            sx={{ p: 0.35 }}
-          >
-            <ArrowDownwardIcon fontSize="small" />
-          </IconButton>
-          <IconButton
-            size="small"
-            aria-label={`Remove ${def.name}`}
-            onClick={() => onRemove(index)}
-            sx={{ p: 0.35 }}
-          >
-            <DeleteOutlineIcon fontSize="small" />
-          </IconButton>
-        </Stack>
-      </Stack>
+        <DeleteOutlineIcon fontSize="small" />
+      </IconButton>
     </Box>
   )
 }
@@ -394,7 +366,10 @@ export default function FeatPlannerPanel({
         return
       }
       const fallbackIdx = featAssignment.assignments.findIndex(
-        (a, aIdx) => a.featId === entry.featId && a.isAutoGranted && !usedAssignmentIdx.has(aIdx),
+        (a, aIdx) =>
+          a.featId === entry.featId &&
+          (a.isAutoGranted || a.isAlreadyTaken) &&
+          !usedAssignmentIdx.has(aIdx),
       )
       if (fallbackIdx !== -1) {
         usedAssignmentIdx.add(fallbackIdx)
@@ -414,8 +389,13 @@ export default function FeatPlannerPanel({
         if (ag.classLevel <= entry.levels) set.add(ag.featId)
       }
     }
+    if (config.currentProgress?.takenFeatIds) {
+      for (const fid of config.currentProgress.takenFeatIds) {
+        set.add(fid)
+      }
+    }
     return set
-  }, [config.classSplit])
+  }, [config.classSplit, config.currentProgress])
 
   const selectedFeatIds = useMemo(
     () => config.requiredFeats.map((f) => f.featId),
@@ -464,15 +444,6 @@ export default function FeatPlannerPanel({
     }
   }
 
-  const handleMove = (index: number, delta: -1 | 1) => {
-    const nextIdx = index + delta
-    if (nextIdx < 0 || nextIdx >= config.requiredFeats.length) return
-    onChange({
-      ...config,
-      requiredFeats: arrayMove(config.requiredFeats, index, nextIdx),
-    })
-  }
-
   const handleAddFeat = (feat: DdoFeatDef | null) => {
     setSelectedToAdd(null)
     setSearchInput('')
@@ -518,14 +489,6 @@ export default function FeatPlannerPanel({
     })
   }
 
-  const handleMaxLevelChange = (index: number, raw: string) => {
-    const val = raw.trim() === '' ? undefined : Math.max(1, Math.min(20, Number.parseInt(raw, 10) || 20))
-    onChange({
-      ...config,
-      requiredFeats: config.requiredFeats.map((f, i) => (i === index ? { ...f, maxLevel: val } : f)),
-    })
-  }
-
   const handleSaveCustomFeat = () => {
     const trimmed = customName.trim()
     if (!trimmed) return
@@ -562,7 +525,7 @@ export default function FeatPlannerPanel({
   }
 
   return (
-    <Paper sx={{ p: 2, mb: 2 }}>
+    <Paper sx={{ p: 2, height: '100%' }}>
       <Stack
         direction="row"
         useFlexGap
@@ -573,11 +536,31 @@ export default function FeatPlannerPanel({
         sx={{ mb: 1.5 }}
       >
         <Box>
-          <Typography variant="subtitle1" fontWeight="bold">
-            3. Required Heroic Feats (Drag to Prioritize Learning Order)
-          </Typography>
+          <Stack direction="row" alignItems="center" gap={1} sx={{ mb: 0.25 }}>
+            <Box
+              component="span"
+              sx={{
+                width: 22,
+                height: 22,
+                borderRadius: '50%',
+                bgcolor: 'rgba(144, 202, 249, 0.16)',
+                color: 'primary.light',
+                fontSize: '0.74rem',
+                fontWeight: 800,
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0,
+              }}
+            >
+              3
+            </Box>
+            <Typography variant="subtitle1" fontWeight="bold">
+              Required Heroic Feats
+            </Typography>
+          </Stack>
           <Typography variant="caption" color="text.secondary">
-            Feats higher in the list are scheduled earlier. Drag feats between slots directly in the 1–20 table below to pin or swap them.
+            Drag to prioritize learning order. Feats are auto-scheduled into eligible slots.
           </Typography>
         </Box>
 
@@ -757,7 +740,7 @@ export default function FeatPlannerPanel({
       )}
 
       {/* Sortable Selected Feats List */}
-      {config.requiredFeats.length > 0 && (
+      {config.requiredFeats.length > 0 ? (
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
           <SortableContext items={sortIds} strategy={verticalListSortingStrategy}>
             <Stack spacing={0.75}>
@@ -770,13 +753,10 @@ export default function FeatPlannerPanel({
                     sortId={sortIds[idx]}
                     entry={entry}
                     index={idx}
-                    total={config.requiredFeats.length}
                     def={def}
                     featMap={featMap}
                     assigned={assignedByIndex.get(idx)}
-                    onMove={handleMove}
                     onUnpinFeat={onUnpinFeat}
-                    onMaxLevelChange={handleMaxLevelChange}
                     onRemove={handleRemoveFeat}
                   />
                 )
@@ -784,6 +764,21 @@ export default function FeatPlannerPanel({
             </Stack>
           </SortableContext>
         </DndContext>
+      ) : (
+        <Typography
+          variant="body2"
+          color="text.secondary"
+          sx={{
+            py: 2.5,
+            px: 2,
+            textAlign: 'center',
+            border: '1px dashed',
+            borderColor: 'divider',
+            borderRadius: 1,
+          }}
+        >
+          Search above to add heroic feats (optional). Feats are auto-scheduled into eligible General and Class Bonus slots.
+        </Typography>
       )}
 
       {/* Custom Feat Dialog */}

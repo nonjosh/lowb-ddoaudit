@@ -15,12 +15,11 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward'
-import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward'
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline'
 import DragIndicatorIcon from '@mui/icons-material/DragIndicator'
 import {
   Box,
+  Button,
   Chip,
   FormControl,
   IconButton,
@@ -29,7 +28,7 @@ import {
   Paper,
   Select,
   Stack,
-  TextField,
+  Tooltip,
   Typography,
 } from '@mui/material'
 
@@ -38,10 +37,16 @@ import {
   CLASS_MAP,
   DDO_SKILLS,
   SKILL_MAP,
+  TUMBLE_RANK_OPTIONS,
   getMaxEffectiveRankForSplit,
   isClassSkill,
 } from '@/domains/trPlanner/ddoData'
-import type { ClassId, SkillId, SkillPriorityItem } from '@/domains/trPlanner/types'
+import type {
+  ClassId,
+  SkillId,
+  SkillPriorityItem,
+  TumbleTargetRank,
+} from '@/domains/trPlanner/types'
 
 import { ClassChip, SkillIcon } from './TrPlannerIcons'
 
@@ -54,19 +59,22 @@ interface SkillPriorityPanelProps {
 interface SortableSkillRowProps {
   item: SkillPriorityItem
   index: number
-  total: number
   activeClassIds: ClassId[]
-  onMove: (index: number, delta: -1 | 1) => void
-  onTargetChange: (skillId: SkillId, targetRank: number | 'max') => void
+  onTargetChange: (skillId: SkillId, targetRank: 'max' | TumbleTargetRank) => void
   onRemove: (skillId: SkillId) => void
+}
+
+function getTumbleTooltip(rank: TumbleTargetRank, maxRank: number): string {
+  if (rank === 1) return '1 natural rank — Unlocks tumbling'
+  if (rank === 10) return '10 natural ranks — +1 Tumble charge'
+  if (maxRank < 20) return 'Requires Tumble as a class skill (max 11 cross-class)'
+  return '20 natural ranks — +2 Tumble charges'
 }
 
 function SortableSkillRow({
   item,
   index,
-  total,
   activeClassIds,
-  onMove,
   onTargetChange,
   onRemove,
 }: SortableSkillRowProps) {
@@ -142,61 +150,62 @@ function SortableSkillRow({
         direction="row"
         alignItems="center"
         justifyContent="flex-end"
-        gap={0.5}
-        sx={{ minWidth: 146, flexShrink: 0, ml: 'auto' }}
+        gap={0.75}
+        sx={{ flexShrink: 0, ml: 'auto' }}
       >
-        <FormControl size="small" sx={{ minWidth: 80 }}>
-          <Select
-            inputProps={{ 'aria-label': `${skill.name} target mode` }}
-            value={item.targetRank === 'max' ? 'max' : 'custom'}
-            onChange={(e) => {
-              if (e.target.value === 'max') {
-                onTargetChange(item.skillId, 'max')
-              } else {
-                onTargetChange(item.skillId, Math.min(10, maxRank || 1))
-              }
+        {item.skillId === 'tumble' ? (
+          <Box
+            role="group"
+            aria-label="Tumble target ranks"
+            sx={{
+              display: 'inline-flex',
+              border: '1px solid',
+              borderColor: 'divider',
+              borderRadius: 1,
+              overflow: 'hidden',
             }}
-            sx={{ fontSize: '0.8rem' }}
           >
-            <MenuItem value="max">Max ({maxRank})</MenuItem>
-            <MenuItem value="custom">Fixed</MenuItem>
-          </Select>
-        </FormControl>
-
-        {item.targetRank !== 'max' && (
-          <TextField
-            size="small"
-            type="number"
-            value={item.targetRank}
-            onChange={(e) => {
-              const val = Math.max(0, Math.min(maxRank || 23, Number.parseInt(e.target.value, 10) || 0))
-              onTargetChange(item.skillId, val)
-            }}
-            slotProps={{ htmlInput: { min: 0, max: maxRank || 23, 'aria-label': `${skill.name} target rank` } }}
-            sx={{ width: 60 }}
-          />
+            {TUMBLE_RANK_OPTIONS.map((rank) => {
+              const selected = item.targetRank === rank
+              const disabled = rank === 20 && maxRank < 20
+              return (
+                <Tooltip key={rank} title={getTumbleTooltip(rank, maxRank)} arrow>
+                  <span>
+                    <Button
+                      size="small"
+                      variant={selected ? 'contained' : 'text'}
+                      color={selected ? 'primary' : 'inherit'}
+                      disabled={disabled}
+                      aria-pressed={selected}
+                      onClick={() => onTargetChange('tumble', rank)}
+                      sx={{
+                        minWidth: 34,
+                        px: 0.75,
+                        py: 0.25,
+                        fontSize: '0.75rem',
+                        fontWeight: 700,
+                        borderRadius: 0,
+                        lineHeight: 1.4,
+                      }}
+                    >
+                      {rank}
+                    </Button>
+                  </span>
+                </Tooltip>
+              )
+            })}
+          </Box>
+        ) : (
+          <Typography
+            variant="caption"
+            color="text.secondary"
+            fontWeight={600}
+            sx={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}
+          >
+            Max {maxRank}
+          </Typography>
         )}
-      </Stack>
 
-      <Stack direction="row" alignItems="center" sx={{ flexShrink: 0 }}>
-        <IconButton
-          size="small"
-          aria-label={`Move ${skill.name} up`}
-          disabled={index === 0}
-          onClick={() => onMove(index, -1)}
-          sx={{ p: 0.35 }}
-        >
-          <ArrowUpwardIcon fontSize="small" />
-        </IconButton>
-        <IconButton
-          size="small"
-          aria-label={`Move ${skill.name} down`}
-          disabled={index === total - 1}
-          onClick={() => onMove(index, 1)}
-          sx={{ p: 0.35 }}
-        >
-          <ArrowDownwardIcon fontSize="small" />
-        </IconButton>
         <IconButton
           size="small"
           aria-label={`Remove ${skill.name}`}
@@ -233,13 +242,7 @@ export default function SkillPriorityPanel({
     }
   }
 
-  const handleMove = (index: number, delta: -1 | 1) => {
-    const nextIdx = index + delta
-    if (nextIdx < 0 || nextIdx >= skillPriorities.length) return
-    onChange(arrayMove(skillPriorities, index, nextIdx))
-  }
-
-  const handleTargetChange = (skillId: SkillId, targetRank: number | 'max') => {
+  const handleTargetChange = (skillId: SkillId, targetRank: 'max' | TumbleTargetRank) => {
     onChange(
       skillPriorities.map((p) => (p.skillId === skillId ? { ...p, targetRank } : p)),
     )
@@ -251,7 +254,7 @@ export default function SkillPriorityPanel({
 
   const handleAddSkill = (skillId: SkillId) => {
     if (!skillId || selectedIds.has(skillId)) return
-    const defaultTarget: number | 'max' = skillId === 'tumble' ? 1 : 'max'
+    const defaultTarget: 'max' | TumbleTargetRank = skillId === 'tumble' ? 1 : 'max'
     onChange([...skillPriorities, { skillId, targetRank: defaultTarget }])
   }
 
@@ -259,11 +262,31 @@ export default function SkillPriorityPanel({
     <Paper sx={{ p: 2, height: '100%' }}>
       <Stack direction="row" useFlexGap flexWrap="wrap" alignItems="center" justifyContent="space-between" gap={1} sx={{ mb: 1 }}>
         <Box>
-          <Typography variant="subtitle1" fontWeight="bold">
-            2. Skill Priorities &amp; Targets
-          </Typography>
+          <Stack direction="row" alignItems="center" gap={1} sx={{ mb: 0.25 }}>
+            <Box
+              component="span"
+              sx={{
+                width: 22,
+                height: 22,
+                borderRadius: '50%',
+                bgcolor: 'rgba(144, 202, 249, 0.16)',
+                color: 'primary.light',
+                fontSize: '0.74rem',
+                fontWeight: 800,
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0,
+              }}
+            >
+              4
+            </Box>
+            <Typography variant="subtitle1" fontWeight="bold">
+              Skill Priorities
+            </Typography>
+          </Stack>
           <Typography variant="caption" color="text.secondary">
-            Drag or use arrows to order from highest (#1) to lowest priority.
+            Drag to order highest (#1) to lowest. Tumble uses 1 / 10 / 20 charge breakpoints.
           </Typography>
         </Box>
 
@@ -301,9 +324,7 @@ export default function SkillPriorityPanel({
                 key={item.skillId}
                 item={item}
                 index={idx}
-                total={skillPriorities.length}
                 activeClassIds={activeClassIds}
-                onMove={handleMove}
                 onTargetChange={handleTargetChange}
                 onRemove={handleRemove}
               />
