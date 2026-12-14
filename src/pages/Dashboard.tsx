@@ -1,5 +1,5 @@
 import PersonSearchIcon from '@mui/icons-material/PersonSearch'
-import { Box, Button, Container, Grid, Paper } from '@mui/material'
+import { Box, Button, Container, Paper } from '@mui/material'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import {
@@ -171,7 +171,7 @@ export default function Dashboard() {
 
   return (
     <CharacterProvider charactersById={charactersById} raidActivity={raidActivity} questsById={questsById}>
-      <Container maxWidth={false} sx={{ py: 4, px: 2 }}>
+      <Container maxWidth={false} sx={{ maxWidth: 1920, mx: 'auto', py: { xs: 2, md: 3 }, px: 2 }}>
         <Controls
           loading={loading || lfmLoading}
           onRefresh={load}
@@ -181,51 +181,94 @@ export default function Dashboard() {
           error={error}
         />
 
-        <Box sx={{ mt: 4 }}>
-          <Grid container spacing={3}>
-            <Grid size={{ xs: 12, sm: 4, md: 3, lg: 2.5 }}>
-              <Box sx={{ position: 'sticky', top: 16 }}>
-                <Paper sx={{
-                  p: 2,
-                  maxHeight: 'calc(100vh - 88px)',
-                  overflowY: 'auto'
-                }}>
-                  <CharactersSection
-                    loading={loading}
-                    hasFetched={!!lastUpdatedAt}
-                    characterCount={characterIds.length}
-                    raidGroups={raidGroups}
-                  />
-                </Paper>
-                <Button
-                  fullWidth
-                  variant="outlined"
-                  startIcon={<PersonSearchIcon />}
-                  onClick={() => openFindCharacter()}
-                  sx={{ mt: 1 }}
-                >
-                  Find character
-                </Button>
-              </Box>
-            </Grid>
-
-            <Grid size={{ xs: 12, sm: 8, md: 9, lg: 9.5 }}>
-              <Box sx={{ mb: 3 }}>
-                <LfmRaidsSection
-                  raidGroups={raidGroups}
-                />
-              </Box>
-              <RaidTimerSection
+        <Box
+          sx={{
+            mt: { xs: 2.5, md: 3 },
+            display: 'grid',
+            gap: 2.5,
+            alignItems: 'start',
+            gridTemplateColumns: {
+              xs: '1fr',
+              sm: 'minmax(240px, 4fr) minmax(0, 8fr)',
+              md: 'minmax(250px, 3fr) minmax(0, 9fr)',
+              lg: 'minmax(260px, 2.5fr) minmax(0, 9.5fr)',
+              xl: 'minmax(250px, 2.2fr) minmax(580px, 4.6fr) minmax(560px, 5.2fr)',
+            },
+          }}
+        >
+          <Box
+            component="aside"
+            aria-label="Characters"
+            sx={{
+              gridColumn: '1',
+              gridRow: { xs: 'auto', sm: '1 / span 2', xl: '1' },
+              position: { sm: 'sticky' },
+              top: { sm: 76, lg: 108, xl: 76 },
+              minWidth: 0,
+            }}
+          >
+            <Paper
+              sx={{
+                p: 2,
+                maxHeight: {
+                  sm: 'calc(100vh - 140px)',
+                  lg: 'calc(100vh - 172px)',
+                  xl: 'calc(100vh - 140px)',
+                },
+                overflowY: { sm: 'auto' },
+              }}
+            >
+              <CharactersSection
                 loading={loading}
                 hasFetched={!!lastUpdatedAt}
+                characterCount={characterIds.length}
                 raidGroups={raidGroups}
-                isRaidCollapsed={isRaidCollapsed}
-                toggleRaidCollapsed={toggleRaidCollapsed}
-                isPlayerCollapsed={isCollapsed}
-                togglePlayerCollapsed={toggleCollapsed}
               />
-            </Grid>
-          </Grid>
+            </Paper>
+            <Button
+              fullWidth
+              variant="outlined"
+              startIcon={<PersonSearchIcon />}
+              onClick={() => openFindCharacter()}
+              sx={{ mt: 1 }}
+            >
+              Find character
+            </Button>
+          </Box>
+
+          <Box
+            component="section"
+            aria-label="Looking for More"
+            sx={{
+              gridColumn: { xs: '1', sm: '2', xl: '2' },
+              gridRow: { xs: 'auto', sm: '1', xl: '1' },
+              position: { xl: 'sticky' },
+              top: { xl: 76 },
+              minWidth: 0,
+            }}
+          >
+            <LfmRaidsSection raidGroups={raidGroups} />
+          </Box>
+
+          <Box
+            component="section"
+            aria-label="Raid Timers"
+            sx={{
+              gridColumn: { xs: '1', sm: '2', xl: '3' },
+              gridRow: { xs: 'auto', sm: '2', xl: '1' },
+              minWidth: 0,
+            }}
+          >
+            <RaidTimerSection
+              loading={loading}
+              hasFetched={!!lastUpdatedAt}
+              raidGroups={raidGroups}
+              isRaidCollapsed={isRaidCollapsed}
+              toggleRaidCollapsed={toggleRaidCollapsed}
+              isPlayerCollapsed={isCollapsed}
+              togglePlayerCollapsed={toggleCollapsed}
+            />
+          </Box>
         </Box>
       </Container>
       <IdleWarningDialog

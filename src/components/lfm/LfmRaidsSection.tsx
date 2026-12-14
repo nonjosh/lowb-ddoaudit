@@ -136,7 +136,7 @@ export default function LfmRaidsSection({ raidGroups }: LfmRaidsSectionProps) {
   if (isServerOnline === false) {
     return (
       <Paper variant="outlined" sx={{ p: 2 }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 1 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1.5, mb: 1 }}>
           <GroupAddIcon />
           <Typography variant="h5" sx={{ mb: 0 }}>
             LFMs
@@ -154,8 +154,16 @@ export default function LfmRaidsSection({ raidGroups }: LfmRaidsSectionProps) {
   }
 
   return (
-    <Paper variant="outlined" sx={{ p: 2 }}>
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 1 }}>
+    <Paper
+      variant="outlined"
+      sx={{
+        p: 2,
+        display: 'flex',
+        flexDirection: 'column',
+        maxHeight: { xl: 'calc(100vh - 96px)' },
+      }}
+    >
+      <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1.5, mb: 1 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
           <GroupAddIcon />
           <Typography variant="h5" sx={{ mb: 0 }}>
@@ -168,7 +176,7 @@ export default function LfmRaidsSection({ raidGroups }: LfmRaidsSectionProps) {
           variant="outlined"
           icon={<Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: isServerOnline ? 'success.main' : 'error.main', ml: 1 }} />}
           label={`Online: ${serverPlayers ?? '—'}`}
-          sx={{ ml: 1, cursor: 'pointer' }}
+          sx={{ cursor: 'pointer' }}
           onClick={() => setPlayerStatsOpen(true)}
         />
         {loading && <CircularProgress size={20} />}
@@ -185,7 +193,7 @@ export default function LfmRaidsSection({ raidGroups }: LfmRaidsSectionProps) {
           </IconButton>
         </Tooltip>
 
-        <Box sx={{ ml: 'auto', display: 'flex', alignItems: 'center', gap: 1 }}>
+        <Box sx={{ ml: 'auto', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
           <QuestTierFilter value={tierFilter} onChange={setTierFilter} />
 
           <ToggleButtonGroup
@@ -222,14 +230,31 @@ export default function LfmRaidsSection({ raidGroups }: LfmRaidsSectionProps) {
           </Typography>
         )
       ) : (
-        <TableContainer component={Box} sx={{ mt: 1 }}>
-          <Table size="small" aria-label="lfm table">
+        <TableContainer component={Box} sx={{ mt: 1, flex: 1, minHeight: 0, maxHeight: { lg: 360, xl: 'none' }, overflow: 'auto' }}>
+          <Table size="small" stickyHeader aria-label="lfm table" sx={{ tableLayout: 'fixed', width: '100%' }}>
             <TableHead>
               <TableRow>
-                <TableCell>Quest</TableCell>
-                <TableCell>Leader</TableCell>
-                <TableCell align="right" sx={{ width: 96 }} />
-                <TableCell>Comment</TableCell>
+                <TableCell sx={{ width: '34%', bgcolor: 'background.paper' }}>Quest</TableCell>
+                <TableCell sx={{ width: '24%', bgcolor: 'background.paper' }}>Leader</TableCell>
+                <TableCell align="right" sx={{ width: 56, bgcolor: 'background.paper' }}>
+                  <Box
+                    component="span"
+                    sx={{
+                      position: 'absolute',
+                      width: '1px',
+                      height: '1px',
+                      padding: 0,
+                      margin: '-1px',
+                      overflow: 'hidden',
+                      clip: 'rect(0, 0, 0, 0)',
+                      whiteSpace: 'nowrap',
+                      border: 0,
+                    }}
+                  >
+                    Party
+                  </Box>
+                </TableCell>
+                <TableCell sx={{ bgcolor: 'background.paper' }}>Comment</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -247,11 +272,11 @@ export default function LfmRaidsSection({ raidGroups }: LfmRaidsSectionProps) {
                     onClick={() => setSelectedLfmId(l.id)}
                     style={{ cursor: 'pointer' }}
                   >
-                    <TableCell sx={{ maxWidth: 320 }}>
+                    <TableCell sx={{ minWidth: 0 }}>
                       {l.questName ? (
                         <>
-                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                            <Typography variant="body2" noWrap sx={{ flex: 1 }}>
+                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0 }}>
+                            <Typography variant="body2" noWrap sx={{ flex: 1, minWidth: 0 }}>
                               {l.questName}
                             </Typography>
                             {hasWishForQuestName(l.questName) ? (
@@ -329,8 +354,8 @@ export default function LfmRaidsSection({ raidGroups }: LfmRaidsSectionProps) {
                     <TableCell align="right">
                       {l.memberCount}/{l.maxPlayers}
                     </TableCell>
-                    <TableCell sx={{ maxWidth: 360 }}>
-                      <Stack spacing={0.25}>
+                    <TableCell sx={{ minWidth: 0 }}>
+                      <Stack spacing={0.25} sx={{ minWidth: 0 }}>
                         <Typography variant="body2" noWrap>
                           {l.comment || '—'}
                         </Typography>

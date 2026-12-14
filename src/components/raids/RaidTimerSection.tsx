@@ -191,14 +191,39 @@ export default function RaidTimerSection({ loading, hasFetched, raidGroups, isRa
     if (!lfmId) return
     setSelectedLfmId(lfmId)
   }
+
+  const renderRaidCard = (g: RaidGroup) => {
+    const lfmsById = lfms ?? {}
+    const hasFriendInside = (g.entries ?? []).some((e) => EXPECTED_PLAYERS.includes(e.playerName) && Boolean(e.isInRaid))
+    const hasLfm = Boolean(lfmsById[g.questId] || Object.values(lfmsById ?? {}).some((l) => String(l?.quest_id ?? '') === String(g.questId)))
+    return (
+      <RaidCard
+        key={g.questId}
+        raidGroup={g}
+        isRaidCollapsed={isRaidCollapsed(g.questId)}
+        onToggleRaid={() => toggleRaidCollapsed(g.questId)}
+        isPlayerCollapsed={isPlayerCollapsed}
+        onTogglePlayer={togglePlayerCollapsed}
+        hasFriendInside={hasFriendInside}
+        hasLfm={hasLfm}
+        onLfmClick={(qid) => handleLfmClick(qid)}
+      />
+    )
+  }
+
   return (
     <>
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 1 }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1.5, mb: 1.5 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
           <TimerIcon />
           <Typography variant="h5" sx={{ mb: 0 }}>Raid Timers</Typography>
         </Box>
-        <Chip label={sortedRaidGroups.length} size="small" variant="outlined" />
+        <Chip
+          label={sortedRaidGroups.length}
+          aria-label={`${sortedRaidGroups.length} raids`}
+          size="small"
+          variant="outlined"
+        />
         {loading && <CircularProgress size={20} />}
         <Tooltip title="DDO Audit Timers">
           <IconButton
@@ -225,7 +250,7 @@ export default function RaidTimerSection({ loading, hasFetched, raidGroups, isRa
           <QuestTierFilter value={tierFilter} onChange={setTierFilter} />
         </Box>
       </Box>
-      {!raidGroups.length ? (
+      {!sortedRaidGroups.length ? (
         (loading || !hasFetched) ? (
           <Stack spacing={2}>
             {[1, 2, 3].map((i) => (
@@ -234,31 +259,21 @@ export default function RaidTimerSection({ loading, hasFetched, raidGroups, isRa
           </Stack>
         ) : (
           <Typography variant="body2" color="text.secondary">
-            No raid activity found for those character IDs.
+            {raidGroups.length > 0
+              ? 'No raids match the selected tier filter.'
+              : 'No raid activity found for those character IDs.'}
           </Typography>
         )
       ) : (
-        <Stack>
-          {sortedRaidGroups.map((g) => {
-            const lfmsById = lfms ?? {}
-            const hasFriendInside = (g.entries ?? []).some((e) => EXPECTED_PLAYERS.includes(e.playerName) && Boolean(e.isInRaid))
-            const hasLfm = Boolean(lfmsById[g.questId] || Object.values(lfmsById ?? {}).some((l) => String(l?.quest_id ?? '') === String(g.questId)))
-            return (
-              <Box key={g.questId}>
-                <RaidCard
-                  raidGroup={g}
-                  isRaidCollapsed={isRaidCollapsed(g.questId)}
-                  onToggleRaid={() => toggleRaidCollapsed(g.questId)}
-                  isPlayerCollapsed={isPlayerCollapsed}
-                  onTogglePlayer={togglePlayerCollapsed}
-                  hasFriendInside={hasFriendInside}
-                  hasLfm={hasLfm}
-                  onLfmClick={(qid) => handleLfmClick(qid)}
-                />
-              </Box>
-            )
-          })}
-        </Stack>
+        <Box
+          sx={{
+            columnCount: { xs: 1, lg: 2, xl: 1 },
+            columnGap: 2,
+            '& > *': { breakInside: 'avoid' },
+          }}
+        >
+          {sortedRaidGroups.map(renderRaidCard)}
+        </Box>
       )}
       <LfmParticipantsDialog selectedLfm={selectedLfm} onClose={() => setSelectedLfmId(null)} selectedRaidData={selectedRaidData} raidGroups={raidGroups} />
       <RaidTrainDialog open={trainDialogOpen} onClose={() => setTrainDialogOpen(false)} raidGroups={sortedRaidGroups} />
