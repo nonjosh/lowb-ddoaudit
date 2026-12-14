@@ -54,7 +54,6 @@ import {
 import { type MouseEvent, useEffect, useMemo, useRef, useState } from 'react'
 
 import {
-  ABILITY_IDS,
   ABILITY_LABELS,
   CLASS_MAP,
   EPIC_LEVEL_UP_MILESTONES,
@@ -71,6 +70,7 @@ import {
   evaluateAllFeatSlotDrops,
 } from '@/domains/trPlanner/featSolver'
 import {
+  type AbilityDisplayMode,
   type LevelRange,
   buildMarkdownExport,
   buildTimelineSegments,
@@ -78,6 +78,7 @@ import {
   formatLevelRange,
   getFeatRequiredAbilityIds,
   getSortedSkillIds,
+  getVisibleAbilityIds,
   isRangeFullyCollapsed,
   mergeLevelRanges,
   subtractLevelRange,
@@ -772,7 +773,7 @@ export default function LevelPlanTable({
 }: LevelPlanTableProps) {
   const [copiedMd, setCopiedMd] = useState(false)
   const [copiedUrl, setCopiedUrl] = useState(false)
-  const [showAbilities, setShowAbilities] = useState(false)
+  const [abilityMode, setAbilityMode] = useState<AbilityDisplayMode>('feat')
   const [epicExpanded, setEpicExpanded] = useState(true)
   const [skillsLayout, setSkillsLayout] = useState<'columns' | 'rows'>('columns')
   const [hoveredCol, setHoveredCol] = useState<number | null>(null)
@@ -826,16 +827,10 @@ export default function LevelPlanTable({
     () => getFeatRequiredAbilityIds(config, featMap),
     [config, featMap],
   )
-  const visibleHeroicAbilities: readonly AbilityId[] = useMemo(
-    () =>
-      showAbilities
-        ? ABILITY_IDS
-        : ABILITY_IDS.filter((ab) => ab === 'int' || featRequiredAbilities.includes(ab)),
-    [featRequiredAbilities, showAbilities],
+  const visibleAbilities = useMemo(
+    () => getVisibleAbilityIds(abilityMode, featRequiredAbilities),
+    [abilityMode, featRequiredAbilities],
   )
-  const visibleEpicAbilities: readonly AbilityId[] = showAbilities
-    ? ABILITY_IDS
-    : featRequiredAbilities
   const pinnedReqIndices = useMemo(() => {
     const set = new Set<number>()
     config.requiredFeats.forEach((f, idx) => {
@@ -1072,7 +1067,7 @@ export default function LevelPlanTable({
 
   const handleCopyMd = async () => {
     try {
-      await navigator.clipboard.writeText(buildMarkdownExport(config, result, showAbilities))
+      await navigator.clipboard.writeText(buildMarkdownExport(config, result, abilityMode))
       setCopiedMd(true)
       if (mdTimerRef.current) clearTimeout(mdTimerRef.current)
       mdTimerRef.current = setTimeout(() => setCopiedMd(false), 1800)
@@ -1493,32 +1488,49 @@ export default function LevelPlanTable({
               </ToggleButton>
             </ToggleButtonGroup>
 
-            <ToggleButton
+            <ToggleButtonGroup
               size="small"
-              value="abilities"
-              selected={showAbilities}
-              color="primary"
-              aria-pressed={showAbilities}
-              aria-controls="tr-leveling-timeline-table"
-              onChange={() => {
-                setHoveredCol(null)
-                setShowAbilities((v) => !v)
-              }}
-              sx={VIEW_TOGGLE_BTN_SX}
-            >
-              <Tooltip
-                title={
-                  showAbilities
-                    ? 'Show only INT & feat-required stats'
-                    : 'Show all 6 ability scores (STR–CHA)'
+              exclusive
+              value={abilityMode}
+              onChange={(_, next: AbilityDisplayMode | null) => {
+                if (next) {
+                  setHoveredCol(null)
+                  setAbilityMode(next)
                 }
+              }}
+              aria-label="Ability stats display"
+            >
+              <ToggleButton
+                value="none"
+                aria-controls="tr-leveling-timeline-table tr-epic-feats-table"
+                sx={VIEW_TOGGLE_BTN_SX}
               >
-                <Stack component="span" direction="row" alignItems="center" gap={0.5}>
-                  <TuneIcon sx={{ fontSize: 15 }} />
+                <Tooltip title="Hide all ability stat columns">
+                  <span>No Stats</span>
+                </Tooltip>
+              </ToggleButton>
+              <ToggleButton
+                value="feat"
+                aria-controls="tr-leveling-timeline-table tr-epic-feats-table"
+                sx={VIEW_TOGGLE_BTN_SX}
+              >
+                <Tooltip title="Show only ability stats required by selected feats">
+                  <Stack component="span" direction="row" alignItems="center" gap={0.4}>
+                    <TuneIcon sx={{ fontSize: 15 }} />
+                    <span>Feat Stats</span>
+                  </Stack>
+                </Tooltip>
+              </ToggleButton>
+              <ToggleButton
+                value="all"
+                aria-controls="tr-leveling-timeline-table tr-epic-feats-table"
+                sx={VIEW_TOGGLE_BTN_SX}
+              >
+                <Tooltip title="Show all 6 ability scores (STR–CHA)">
                   <span>6 Stats</span>
-                </Stack>
-              </Tooltip>
-            </ToggleButton>
+                </Tooltip>
+              </ToggleButton>
+            </ToggleButtonGroup>
           </Stack>
         </Stack>
 
@@ -1620,7 +1632,7 @@ export default function LevelPlanTable({
                 <TableCell align="center" sx={{ fontWeight: 700, width: 56, whiteSpace: 'nowrap' }}>
                   BAB
                 </TableCell>
-                {visibleHeroicAbilities.map((ab) => (
+                {visibleAbilities.map((ab) => (
                   <TableCell
                     key={ab}
                     align="center"
@@ -1668,7 +1680,7 @@ export default function LevelPlanTable({
                 if (seg.kind === 'collapsed') {
                   const totalCols =
                     3 +
-                    visibleHeroicAbilities.length +
+                    visibleAbilities.length +
                     1 +
                     skillIds.length +
                     (showSpare ? 1 : 0) +
@@ -1813,7 +1825,7 @@ export default function LevelPlanTable({
                     <TableCell align="center" sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
                       +{row.bab}
                     </TableCell>
-                    {visibleHeroicAbilities.map((ab) => (
+                    {visibleAbilities.map((ab) => (
                       <AbilityScoreCell key={ab} config={config} ab={ab} level={row.level} />
                     ))}
                     <TableCell
@@ -2282,7 +2294,7 @@ export default function LevelPlanTable({
               </TableRow>
 
               {/* Ability Score Rows */}
-              {visibleHeroicAbilities.map((ab) => (
+              {visibleAbilities.map((ab) => (
                 <TableRow key={ab} hover>
                   <TableCell sx={{ ...STICKY_LABEL_CELL_SX, fontWeight: 700 }}>
                     <Stack direction="row" alignItems="center" gap={0.75}>
@@ -2572,12 +2584,16 @@ export default function LevelPlanTable({
 
             <Collapse in={epicExpanded} unmountOnExit>
               <TableContainer sx={{ mt: 1.5 }}>
-                <Table size="small" aria-label="Epic and Legendary feat progression (Lv 21-36)">
+                <Table
+                  id="tr-epic-feats-table"
+                  size="small"
+                  aria-label="Epic and Legendary feat progression (Lv 21-36)"
+                >
                   <TableHead>
                     <TableRow>
                       <TableCell sx={{ fontWeight: 700, width: 64 }}>Lv</TableCell>
                       <TableCell sx={{ fontWeight: 700, width: 68 }}>BAB</TableCell>
-                      {visibleEpicAbilities.map((ab) => (
+                      {visibleAbilities.map((ab) => (
                         <TableCell
                           key={`epic-ab-hdr-${ab}`}
                           align="center"
@@ -2603,7 +2619,7 @@ export default function LevelPlanTable({
                         <TableCell sx={{ fontVariantNumeric: 'tabular-nums', color: 'text.secondary' }}>
                           +{eRow.bab}
                         </TableCell>
-                        {visibleEpicAbilities.map((ab) => (
+                        {visibleAbilities.map((ab) => (
                           <AbilityScoreCell
                             key={`epic-ab-${eRow.level}-${ab}`}
                             config={config}

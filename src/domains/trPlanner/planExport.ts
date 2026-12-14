@@ -162,6 +162,17 @@ export function getFeatRequiredAbilityIds(
   return ABILITY_IDS.filter((ab) => req.has(ab))
 }
 
+export type AbilityDisplayMode = 'none' | 'feat' | 'all'
+
+export function getVisibleAbilityIds(
+  mode: AbilityDisplayMode,
+  featRequiredAbilities: readonly AbilityId[],
+): readonly AbilityId[] {
+  if (mode === 'all') return ABILITY_IDS
+  if (mode === 'feat') return featRequiredAbilities
+  return []
+}
+
 function escapeMdCell(text: string): string {
   return text.replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/[\r\n]+/g, ' ')
 }
@@ -169,8 +180,10 @@ function escapeMdCell(text: string): string {
 export function buildMarkdownExport(
   config: TrPlannerConfig,
   result: TrPlanResult,
-  showAbilities = false,
+  abilityDisplay: AbilityDisplayMode | boolean = 'feat',
 ): string {
+  const mode: AbilityDisplayMode =
+    typeof abilityDisplay === 'boolean' ? (abilityDisplay ? 'all' : 'feat') : abilityDisplay
   const skills = getSortedSkillIds(config.skillPriorities, config.classSplit)
   const race = RACE_MAP[config.raceId].name
   const splitStr = config.classSplit
@@ -196,11 +209,8 @@ export function buildMarkdownExport(
   const hasFeats = result.rows.some((r) => r.feats.length > 0)
   const featMap = getAllFeatsMap(config.customFeats)
   const featReqAbilities = getFeatRequiredAbilityIds(config, featMap)
-  const visibleHeroicAbilities: readonly AbilityId[] = showAbilities
-    ? ABILITY_IDS
-    : ABILITY_IDS.filter((ab) => ab === 'int' || featReqAbilities.includes(ab))
-  const visibleEpicAbilities: readonly AbilityId[] = showAbilities ? ABILITY_IDS : featReqAbilities
-  const abilityHeaders = visibleHeroicAbilities.map((ab) => ABILITY_LABELS[ab])
+  const visibleAbilities = getVisibleAbilityIds(mode, featReqAbilities)
+  const abilityHeaders = visibleAbilities.map((ab) => ABILITY_LABELS[ab])
   const headers = [
     'Lv',
     'Class',
@@ -219,7 +229,7 @@ export function buildMarkdownExport(
     const isCompleted = Boolean(row.isCompleted && cp)
     const isBoundary = Boolean(cp && row.level === cp.currentLevel)
     const cls = `${CLASS_MAP[row.classId].shortName} ${row.classLevel}`
-    const abilityCells = visibleHeroicAbilities.map((ab) => {
+    const abilityCells = visibleAbilities.map((ab) => {
       const score = getAbilityScoreAtLevel(config, ab, row.level)
       const mod = getAbilityModifier(score)
       return `${score} (${mod >= 0 ? '+' : ''}${mod})`
@@ -262,13 +272,13 @@ export function buildMarkdownExport(
     const epicHeaders = [
       'Lv',
       'BAB',
-      ...visibleEpicAbilities.map((ab) => ABILITY_LABELS[ab]),
+      ...visibleAbilities.map((ab) => ABILITY_LABELS[ab]),
       'Feats',
     ]
     lines.push(`| ${epicHeaders.join(' | ')} |`)
     lines.push(`| ${epicHeaders.map(() => '---').join(' | ')} |`)
     for (const row of result.epicRows) {
-      const epicAbilityCells = visibleEpicAbilities.map((ab) => {
+      const epicAbilityCells = visibleAbilities.map((ab) => {
         const score = getAbilityScoreAtLevel(config, ab, row.level)
         const mod = getAbilityModifier(score)
         return `${score} (${mod >= 0 ? '+' : ''}${mod})`
