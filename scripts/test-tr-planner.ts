@@ -7,9 +7,11 @@ import {
 } from '../src/domains/trPlanner/configCodec'
 import { isRangeFullyCollapsed, mergeLevelRanges, subtractLevelRange } from '../src/domains/trPlanner/planExport'
 import {
+  DDO_RACES,
   DEFAULT_ABILITY_TOMES,
   DEFAULT_STARTING_ABILITIES,
   DEFAULT_TR_PLANNER_CONFIG,
+  RACE_MAP,
   SKILL_MAP,
   getAbilityScoreAtLevel,
   getBabFromClassCounts,
@@ -1259,6 +1261,104 @@ function runPhase3Tests() {
   const toughDeps = getDependentFeatIndicesOnRemove(0, toughChain, new Set(), 'dwarf', featMap)
   assert.deepEqual(Array.from(toughDeps), [1], 'Removing Toughness must highlight Epic Toughness')
   console.log('PASS Phase 3 Delete-hover dependent feat cascade')
+
+  // 9. Race catalog completeness (30 races: 18 standard + 12 iconic), Wood Elf, Dhampir, Duergar, and Iconics
+  assert.equal(DDO_RACES.length, 30, 'DDO_RACES must contain all 30 playable DDO races (18 standard + 12 iconic)')
+  assert.equal(DDO_RACES.filter((r) => !r.isIconic).length, 18, 'Expected 18 standard races')
+  assert.equal(DDO_RACES.filter((r) => r.isIconic).length, 12, 'Expected 12 iconic races')
+  assert.deepEqual(RACE_MAP.wood_elf.abilityModifiers, { dex: 2, int: -2 })
+  assert.deepEqual(RACE_MAP.dhampir.abilityModifiers, { str: 2 })
+  assert.deepEqual(RACE_MAP.duergar.abilityModifiers, { str: 1, con: 1 })
+  assert.deepEqual(RACE_MAP.dhampir_dark_bargainer.abilityModifiers, { cha: 1, int: 1 })
+  assert.equal(RACE_MAP.dhampir_dark_bargainer.forcedLevel1ClassId, 'warlock')
+  assert.deepEqual(RACE_MAP.duergar_mindcleaver.abilityModifiers, { str: 1, int: 1 })
+  assert.equal(RACE_MAP.duergar_mindcleaver.forcedLevel1ClassId, 'fighter')
+
+  const woodElfCfg: TrPlannerConfig = {
+    ...CFG_DWARF_1TUMBLE,
+    raceId: 'wood_elf',
+    requiredFeats: [],
+  }
+  assert.equal(optimizeTrPlan(woodElfCfg, assignFeatsToSequence).feasible, true, 'Wood Elf build must optimize cleanly')
+  assert.equal(
+    optimizeTrPlan({ ...woodElfCfg, raceId: 'dhampir' }, assignFeatsToSequence).feasible,
+    true,
+    'Dhampir build must optimize cleanly',
+  )
+  for (const newRaceId of ['wood_elf', 'dhampir', 'duergar', 'dhampir_dark_bargainer', 'duergar_mindcleaver'] as const) {
+    assert.equal(
+      decodeTrPlanConfig(encodeTrPlanConfig({ ...woodElfCfg, raceId: newRaceId }))?.raceId,
+      newRaceId,
+      `${newRaceId} raceId must round-trip through URL codec`,
+    )
+  }
+  assert.equal(
+    optimizeTrPlan({ ...woodElfCfg, requiredFeats: [{ featId: 'dm_shadow' }] }, assignFeatsToSequence).feasible,
+    false,
+    'Wood Elf is not eligible for Least Dragonmark of Shadow',
+  )
+  assert.equal(
+    optimizeTrPlan({ ...woodElfCfg, raceId: 'duergar', requiredFeats: [{ featId: 'dm_warding' }] }, assignFeatsToSequence).feasible,
+    false,
+    'Duergar is not eligible for Least Dragonmark of Warding',
+  )
+  assert.equal(
+    optimizeTrPlan(
+      {
+        ...woodElfCfg,
+        raceId: 'duergar_mindcleaver',
+        classSplit: [
+          { classId: 'fighter', levels: 1 },
+          { classId: 'artificer', levels: 19 },
+        ],
+        requiredFeats: [{ featId: 'dm_warding' }],
+      },
+      assignFeatsToSequence,
+    ).feasible,
+    false,
+    'Duergar Mindcleaver is not eligible for Least Dragonmark of Warding',
+  )
+  const darkBargainerCfg: TrPlannerConfig = {
+    ...CFG_DWARF_1TUMBLE,
+    raceId: 'dhampir_dark_bargainer',
+    classSplit: [
+      { classId: 'warlock', levels: 1 },
+      { classId: 'artificer', levels: 19 },
+    ],
+    pinnedLevels: {},
+    requiredFeats: [],
+  }
+  const darkBargainerPlan = optimizeTrPlan(darkBargainerCfg, assignFeatsToSequence)
+  assert.equal(darkBargainerPlan.feasible, true, 'Dhampir Dark Bargainer build must optimize cleanly')
+  assert.equal(darkBargainerPlan.sequence[0], 'warlock', 'Dhampir Dark Bargainer must take Warlock at Lv 1 without manual pin')
+  assert.ok(
+    validateConfig({
+      ...darkBargainerCfg,
+      classSplit: [{ classId: 'artificer', levels: 20 }],
+    }).errors.length > 0,
+    'Dhampir Dark Bargainer without Warlock must fail config validation',
+  )
+  const mindcleaverCfg: TrPlannerConfig = {
+    ...CFG_DWARF_1TUMBLE,
+    raceId: 'duergar_mindcleaver',
+    classSplit: [
+      { classId: 'fighter', levels: 1 },
+      { classId: 'artificer', levels: 19 },
+    ],
+    pinnedLevels: {},
+    requiredFeats: [],
+  }
+  const mindcleaverPlan = optimizeTrPlan(mindcleaverCfg, assignFeatsToSequence)
+  assert.equal(mindcleaverPlan.feasible, true, 'Duergar Mindcleaver build must optimize cleanly')
+  assert.equal(mindcleaverPlan.sequence[0], 'fighter', 'Duergar Mindcleaver must take Fighter at Lv 1 without manual pin')
+  assert.ok(
+    validateConfig({
+      ...mindcleaverCfg,
+      classSplit: [{ classId: 'artificer', levels: 20 }],
+    }).errors.length > 0,
+    'Duergar Mindcleaver without Fighter must fail config validation',
+  )
+  console.log('PASS Phase 3 Race catalog (30 races), traits, Dragonmark exclusions & Iconic L1 rules')
 
   console.log('ALL PHASE 3 TESTS PASSED!')
 }

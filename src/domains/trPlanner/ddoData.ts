@@ -553,6 +553,7 @@ export const DDO_RACES: DdoRaceDef[] = [
   { id: 'dwarf', name: 'Dwarf', abilityModifiers: { con: 2, cha: -2 } },
   { id: 'human', name: 'Human', extraSkillPointPerLevel: true, extraLevel1Feat: true },
   { id: 'elf', name: 'Elf', abilityModifiers: { dex: 2, con: -2 } },
+  { id: 'wood_elf', name: 'Wood Elf', abilityModifiers: { dex: 2, int: -2 } },
   { id: 'halfling', name: 'Halfling', abilityModifiers: { dex: 2, str: -2 } },
   { id: 'warforged', name: 'Warforged', abilityModifiers: { con: 2, wis: -2, cha: -2 } },
   { id: 'drow', name: 'Drow', abilityModifiers: { dex: 2, int: 2, cha: 2, con: -2 } },
@@ -565,6 +566,8 @@ export const DDO_RACES: DdoRaceDef[] = [
   { id: 'shifter', name: 'Shifter', abilityModifiers: { dex: 2, int: -2 } },
   { id: 'tabaxi', name: 'Tabaxi', abilityModifiers: { dex: 2 } },
   { id: 'eladrin', name: 'Eladrin', abilityModifiers: { dex: 2 }, abilityModNote: '+1 seasonal STR/INT/WIS/CHA' },
+  { id: 'dhampir', name: 'Dhampir', abilityModifiers: { str: 2 } },
+  { id: 'duergar', name: 'Duergar', abilityModifiers: { str: 1, con: 1 } },
   { id: 'pdk', name: 'Purple Dragon Knight (Iconic)', isIconic: true, extraSkillPointPerLevel: true, extraLevel1Feat: true, forcedLevel1ClassId: 'fighter' },
   { id: 'bladeforged', name: 'Bladeforged (Iconic)', isIconic: true, forcedLevel1ClassId: 'paladin', abilityModifiers: { con: 2, dex: -2, wis: -2 } },
   { id: 'morninglord', name: 'Sun Elf / Morninglord (Iconic)', isIconic: true, forcedLevel1ClassId: 'cleric', abilityModifiers: { int: 2, con: -2 } },
@@ -575,6 +578,8 @@ export const DDO_RACES: DdoRaceDef[] = [
   { id: 'razorclaw_shifter', name: 'Razorclaw Shifter (Iconic)', isIconic: true, forcedLevel1ClassId: 'barbarian', abilityModifiers: { str: 2, int: -2 } },
   { id: 'tabaxi_trailblazer', name: 'Tabaxi Trailblazer (Iconic)', isIconic: true, forcedLevel1ClassId: 'monk', abilityModifiers: { dex: 2 } },
   { id: 'eladrin_chaosmancer', name: 'Eladrin Chaosmancer (Iconic)', isIconic: true, forcedLevel1ClassId: 'wild_mage', abilityModifiers: { cha: 2 }, abilityModNote: '+1 seasonal STR/INT/WIS/CHA' },
+  { id: 'dhampir_dark_bargainer', name: 'Dhampir Dark Bargainer (Iconic)', isIconic: true, forcedLevel1ClassId: 'warlock', abilityModifiers: { cha: 1, int: 1 } },
+  { id: 'duergar_mindcleaver', name: 'Duergar Mindcleaver (Iconic)', isIconic: true, forcedLevel1ClassId: 'fighter', abilityModifiers: { str: 1, int: 1 } },
 ]
 
 export const RACE_MAP: Record<RaceId, DdoRaceDef> = Object.fromEntries(

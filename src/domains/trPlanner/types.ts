@@ -54,6 +54,7 @@ export type RaceId =
   | 'dwarf'
   | 'human'
   | 'elf'
+  | 'wood_elf'
   | 'halfling'
   | 'warforged'
   | 'drow'
@@ -66,6 +67,8 @@ export type RaceId =
   | 'shifter'
   | 'tabaxi'
   | 'eladrin'
+  | 'dhampir'
+  | 'duergar'
   | 'pdk'
   | 'bladeforged'
   | 'morninglord'
@@ -76,6 +79,8 @@ export type RaceId =
   | 'razorclaw_shifter'
   | 'tabaxi_trailblazer'
   | 'eladrin_chaosmancer'
+  | 'dhampir_dark_bargainer'
+  | 'duergar_mindcleaver'
 
 export type FeatTier = 'heroic' | 'epic' | 'epic_destiny' | 'legendary'
 

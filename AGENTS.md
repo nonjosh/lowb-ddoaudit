@@ -342,6 +342,17 @@ calling a change finished.
 - Destructive actions (TR reset, bulk uncheck) need a confirmation that previews the
   effect; TR reset uses two steps.
 
+### TR Planner (`src/domains/trPlanner`)
+
+- **Cross-check `DDO_RACES` against `https://ddowiki.com/page/Races` (not just `.references/yourddo`).**
+  `Wood Elf`, `Dhampir`, `Duergar`, `Dhampir Dark Bargainer`, and `Duergar Mindcleaver` were
+  missing because `.references/yourddo` omits newer races and Wood Elf was overlooked.
+  When adding or auditing races, verify against DDO Wiki and update `RaceId`
+  (`src/domains/trPlanner/types.ts`), `DDO_RACES` (`src/domains/trPlanner/ddoData.ts`),
+  `.github/skills/ddo-character-build/SKILL.md`, race-gated feat rules in
+  `src/domains/trPlanner/featData.ts` (e.g., Dragonmark eligibility), and the race-count
+  assertions in `scripts/test-tr-planner.ts`.
+
 ### Tests and deploys
 
 - e2e hits the live service and **mutates Firestore**: skip mutating cases when the row
