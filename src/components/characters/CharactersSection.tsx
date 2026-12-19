@@ -84,7 +84,8 @@ export default function CharactersSection({ loading, hasFetched, characterCount,
   } = groupedCharacters
 
   const handlePlayerClick = (group: PlayerGroup) => {
-    setSelectedPlayerGroup(group)
+    const fullGroup = charactersByPlayer.find((pg) => pg.player === group.player) ?? group
+    setSelectedPlayerGroup(fullGroup)
   }
 
   const handleCloseDialog = () => {

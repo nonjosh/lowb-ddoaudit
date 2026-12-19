@@ -83,7 +83,7 @@ export default function NotInQuestGroupCard({
               </Tooltip>
               {groupsByArea[areaLabel].map((g) => (
                 <PlayerRow
-                  key={g.player}
+                  key={`${g.player}-${(g.chars ?? []).map((c) => c.id).join(',')}`}
                   group={g}
                   showLocation={false}
                   quests={quests}

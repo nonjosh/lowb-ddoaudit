@@ -1,5 +1,5 @@
 import { Quest } from '@/api/ddoAudit'
-import { PlayerGroup } from '@/contexts/useCharacter'
+import { Character, PlayerGroup } from '@/contexts/useCharacter'
 import { getBestQuestVersionForLevel } from '@/domains/quests/questHelpers'
 import { getPlayerDisplayName } from '@/domains/raids/raidLogic'
 
@@ -21,9 +21,30 @@ interface GroupCharactersParams {
   areas: Record<string, { id: string; name: string; is_public: boolean; is_wilderness: boolean }>
 }
 
+function addCharToBucket(bucket: PlayerGroup[], player: string, char: Character): void {
+  const existing = bucket.find((g) => g.player === player)
+  if (existing) {
+    existing.chars.push(char)
+  } else {
+    bucket.push({ player, chars: [char] })
+  }
+}
+
+function addCharToLocationBucket(bucket: PlayerGroup[], player: string, locId: string, char: Character): void {
+  const existing = bucket.find(
+    (g) => g.player === player && String(g.chars[0]?.location_id ?? '') === locId,
+  )
+  if (existing) {
+    existing.chars.push(char)
+  } else {
+    bucket.push({ player, chars: [char] })
+  }
+}
+
 /**
  * Groups player characters by their location type (public areas, wilderness, quests, offline, etc.)
- * This is the main grouping logic extracted from CharactersSection.
+ * Each online character is grouped independently so a player logged in on multiple accounts
+ * appears in every location where they have an online character.
  */
 export function groupCharactersByLocation({
   charactersByPlayer,
@@ -48,8 +69,13 @@ export function groupCharactersByLocation({
   )
 
   sortedGroups.forEach((group) => {
-    const onlineChar = (group.chars ?? []).find((c) => c?.is_online)
-    if (onlineChar) {
+    const onlineChars = (group.chars ?? []).filter((c) => c?.is_online)
+    if (onlineChars.length === 0) {
+      offline.push(group)
+      return
+    }
+
+    onlineChars.forEach((onlineChar) => {
       const locId = String(onlineChar.location_id ?? '')
       const characterLevel = onlineChar.total_level
         ?? (onlineChar.classes || []).reduce((sum: number, cls) => sum + (cls.level || 0), 0)
@@ -61,7 +87,7 @@ export function groupCharactersByLocation({
       if (area && area.is_public) {
         const name = area.name || 'Unknown Area'
         if (!publicAreas[name]) publicAreas[name] = []
-        publicAreas[name].push(group)
+        addCharToBucket(publicAreas[name], group.player, onlineChar)
         return
       }
 
@@ -69,7 +95,7 @@ export function groupCharactersByLocation({
       if (area && area.is_wilderness) {
         const name = area.name || 'Unknown Area'
         if (!wildernessAreas[name]) wildernessAreas[name] = []
-        wildernessAreas[name].push(group)
+        addCharToBucket(wildernessAreas[name], group.player, onlineChar)
         // try to capture an adventure pack for this wilderness (if available via quest mapping)
         const pack = quest?.required_adventure_pack
         if (wildernessPacks[name] == null) {
@@ -83,7 +109,7 @@ export function groupCharactersByLocation({
         const groupKey = questVersion.name
 
         if (!questsMap[groupKey]) questsMap[groupKey] = []
-        questsMap[groupKey].push(group)
+        addCharToBucket(questsMap[groupKey], group.player, onlineChar)
 
         // Only set quest meta/levels if this is a quest
         if (questMeta[groupKey] == null) {
@@ -98,15 +124,13 @@ export function groupCharactersByLocation({
       }
 
       if (!area && !quest && hasAreaLookup && hasQuestLookup) {
-        unknownLocations.push(group)
+        addCharToLocationBucket(unknownLocations, group.player, locId, onlineChar)
         return
       }
 
       // Not in quest (and not public/wilderness)
-      notInQuest.push(group)
-    } else {
-      offline.push(group)
-    }
+      addCharToLocationBucket(notInQuest, group.player, locId, onlineChar)
+    })
   })
 
   return {

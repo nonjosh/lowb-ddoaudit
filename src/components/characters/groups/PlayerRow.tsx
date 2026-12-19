@@ -58,41 +58,86 @@ export default function PlayerRow({
       locationSuffix = ` @ ${areaName || 'Unknown Area'}`
     }
 
-    // Calculate duration for the first online character
-    if (getLocationDuration && firstChar.id) {
-      const durationMs = getLocationDuration(firstChar.id)
-      const formatted = formatDuration(durationMs)
-      if (formatted) {
-        durationDisplay = (
-          <Tooltip title="Time in current area">
-            <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.25, ml: 1, color: 'text.secondary' }}>
-              <AccessTimeIcon sx={{ fontSize: 14 }} />
-              <Typography variant="caption" component="span">
-                {formatted}
-              </Typography>
-            </Box>
-          </Tooltip>
-        )
+    if (onlineChars.length === 1) {
+      // Calculate duration for the single online character
+      if (getLocationDuration && firstChar.id) {
+        const durationMs = getLocationDuration(firstChar.id)
+        const formatted = formatDuration(durationMs)
+        if (formatted) {
+          durationDisplay = (
+            <Tooltip title="Time in current area">
+              <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.25, ml: 1, color: 'text.secondary' }}>
+                <AccessTimeIcon sx={{ fontSize: 14 }} />
+                <Typography variant="caption" component="span">
+                  {formatted}
+                </Typography>
+              </Box>
+            </Tooltip>
+          )
+        }
       }
-    }
 
-    isInParty = onlineChars.some((c) => c.group_id || c.is_in_party)
-    const charInLfm = onlineChars.find((c) => c.name && lfmByCharacterName.has(c.name))
-    if (charInLfm) {
-      lfmForCharacter = lfmByCharacterName.get(charInLfm.name)
-      isInLfm = true
-    }
+      isInParty = Boolean(firstChar.group_id || firstChar.is_in_party)
+      if (firstChar.name && lfmByCharacterName.has(firstChar.name)) {
+        lfmForCharacter = lfmByCharacterName.get(firstChar.name)
+        isInLfm = true
+      }
 
-    onlineInfo = onlineChars.map((c, idx) => {
-      const characterDisplayName = getCharacterDisplayName(c.name, { isAnonymous: c.is_anonymous })
-      const levelSuffix = typeof c.total_level === 'number' ? ` Lv${c.total_level}` : ''
-      return (
-        <span key={c.id}>
-          {characterDisplayName} (<ClassDisplay classes={c.classes} showIcons={showClassIcons} iconSize={20} />){levelSuffix}
-          {idx < onlineChars.length - 1 ? ', ' : ''}
+      const characterDisplayName = getCharacterDisplayName(firstChar.name, { isAnonymous: firstChar.is_anonymous })
+      const levelSuffix = typeof firstChar.total_level === 'number' ? ` Lv${firstChar.total_level}` : ''
+      onlineInfo = (
+        <span key={firstChar.id}>
+          {characterDisplayName} (<ClassDisplay classes={firstChar.classes} showIcons={showClassIcons} iconSize={20} />){levelSuffix}
         </span>
       )
-    })
+    } else {
+      // Multiple online characters in the same location: render each on its own line with its own status.
+      onlineInfo = onlineChars.map((c) => {
+        const characterDisplayName = getCharacterDisplayName(c.name, { isAnonymous: c.is_anonymous })
+        const levelSuffix = typeof c.total_level === 'number' ? ` Lv${c.total_level}` : ''
+        const charInParty = Boolean(c.group_id || c.is_in_party)
+        const charLfm = c.name ? lfmByCharacterName.get(c.name) : undefined
+        const formatted = getLocationDuration && c.id ? formatDuration(getLocationDuration(c.id)) : null
+
+        return (
+          <Box key={c.id} sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flexWrap: 'wrap' }}>
+            <Typography variant="body2" color="success.main" component="span">
+              {characterDisplayName} (<ClassDisplay classes={c.classes} showIcons={showClassIcons} iconSize={20} />){levelSuffix}
+            </Typography>
+            {charInParty && (
+              <Tooltip title="In Party">
+                <GroupsIcon color="action" sx={{ width: 15, height: 15 }} />
+              </Tooltip>
+            )}
+            {charLfm && (
+              <Tooltip title="In LFM (Click to view)">
+                <IconButton
+                  size="small"
+                  aria-label={`View LFM details for ${characterDisplayName}`}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    onLfmClick(charLfm)
+                  }}
+                  sx={{ p: 0.25 }}
+                >
+                  <ListAltIcon color="action" sx={{ width: 15, height: 15 }} />
+                </IconButton>
+              </Tooltip>
+            )}
+            {formatted && (
+              <Tooltip title="Time in current area">
+                <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.25, ml: 0.5, color: 'text.secondary' }}>
+                  <AccessTimeIcon sx={{ fontSize: 13 }} />
+                  <Typography variant="caption" component="span">
+                    {formatted}
+                  </Typography>
+                </Box>
+              </Tooltip>
+            )}
+          </Box>
+        )
+      })
+    }
   }
 
   return (
@@ -133,7 +178,7 @@ export default function PlayerRow({
               </Box>
               {onlineInfo && (
                 <Box sx={{ ml: 2.5 }}>
-                  <Typography variant="body2" color="success.main">
+                  <Typography variant="body2" color="success.main" component="div">
                     {onlineInfo}
                   </Typography>
                 </Box>
