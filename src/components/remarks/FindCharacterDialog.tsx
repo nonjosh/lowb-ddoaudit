@@ -15,6 +15,7 @@ import {
   Dialog,
   DialogContent,
   DialogTitle,
+  Divider,
   IconButton,
   InputAdornment,
   List,
@@ -27,12 +28,13 @@ import {
 } from '@mui/material'
 import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
+import { CompletionMap, fetchCompletions } from '@/api/adventureLog'
 import {
   ServerCharacter,
   fetchServerCharacterByName,
   fetchServerCharacters,
 } from '@/api/ddoAudit'
-import { ANONYMOUS_CHARACTER_NAME, formatLocalDateTime } from '@/api/ddoAudit/helpers'
+import { ANONYMOUS_CHARACTER_NAME, formatAge, formatLocalDateTime } from '@/api/ddoAudit/helpers'
 import { CharacterRemark, RemarkClass, RemarkSmurf, RemarkVerdict, isUsingDevStore, remarkKey } from '@/api/remarks'
 import ClassDisplay from '@/components/shared/ClassDisplay'
 import { CHARACTERS } from '@/config/characters'
@@ -44,6 +46,7 @@ import { VERDICT_COLOR, VERDICT_ICON } from './verdicts'
 const SERVER = 'shadowdale'
 const MAX_NOTE_LENGTH = 2000
 const MAX_RESULTS = 60
+const MAX_RECENT_TEAMMATES = 50
 
 const FRIEND_BY_CHARACTER = new Map(
   Object.values(CHARACTERS).map((character) => [character.name.toLowerCase(), character.player]),
@@ -76,6 +79,13 @@ interface LookupRow {
   /** Player display name when this character belongs to the group. */
   friendPlayer: string | null
   groupId: string | null
+}
+
+interface RecentTeammate {
+  row: LookupRow
+  lastPlayedAt: string
+  lastPlayedAtMs: number
+  friends: string[]
 }
 
 function rowFromCharacter(character: CharacterLike): LookupRow {
@@ -119,10 +129,12 @@ interface CharacterRowProps {
   selected: boolean
   /** Party lists drop the guild line to stay compact. */
   showGuild?: boolean
+  /** Optional subtitle overriding the guild line (e.g. recent teammate context). */
+  secondaryText?: ReactNode
   onClick: () => void
 }
 
-function CharacterRow({ row, note, selected, showGuild = true, onClick }: CharacterRowProps) {
+function CharacterRow({ row, note, selected, showGuild = true, secondaryText, onClick }: CharacterRowProps) {
   const { showClassIcons } = useConfig()
 
   return (
@@ -171,7 +183,11 @@ function CharacterRow({ row, note, selected, showGuild = true, onClick }: Charac
           </Stack>
         }
         secondary={
-          showGuild && row.guild ? (
+          secondaryText !== undefined ? (
+            <Typography variant="caption" color="text.secondary" component="span">
+              {secondaryText}
+            </Typography>
+          ) : showGuild && row.guild ? (
             <Typography variant="caption" color="text.secondary">
               {row.guild}
             </Typography>
@@ -555,6 +571,9 @@ export default function FindCharacterDialog() {
   const [roster, setRoster] = useState<ServerCharacter[] | null>(null)
   const [rosterError, setRosterError] = useState('')
   const [rosterLoading, setRosterLoading] = useState(false)
+  const [completions, setCompletions] = useState<CompletionMap | null>(null)
+  const [completionsError, setCompletionsError] = useState('')
+  const [completionsLoading, setCompletionsLoading] = useState(false)
   const [selected, setSelected] = useState<LookupRow | null>(null)
   const [lookupBusy, setLookupBusy] = useState(false)
   const [lookupError, setLookupError] = useState('')
@@ -598,6 +617,27 @@ export default function FindCharacterDialog() {
       cancelled = true
     }
   }, [dialog.open, password, roster])
+
+  // Load adventure log completions once per unlock for recently teamed players.
+  useEffect(() => {
+    if (!dialog.open || !password || completions) return
+    let cancelled = false
+    setCompletionsLoading(true)
+    setCompletionsError('')
+    void fetchCompletions()
+      .then((log) => {
+        if (!cancelled) setCompletions(log)
+      })
+      .catch((cause) => {
+        if (!cancelled) setCompletionsError(cause instanceof Error ? cause.message : String(cause))
+      })
+      .finally(() => {
+        if (!cancelled) setCompletionsLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [dialog.open, password, completions])
 
   // Opening from a row: show that character's note straight away.
   useEffect(() => {
@@ -690,6 +730,106 @@ export default function FindCharacterDialog() {
         return leftName.localeCompare(rightName)
       })
   }, [onlineRows])
+
+  const recentTeammates = useMemo<RecentTeammate[]>(() => {
+    if (!completions) return []
+    const onlineById = new Map<string, LookupRow>()
+    const onlineByKey = new Map<string, LookupRow>()
+    for (const row of onlineRows) {
+      if (row.id) onlineById.set(row.id, row)
+      onlineByKey.set(remarkKey(row.name), row)
+    }
+
+    const byKey = new Map<
+      string,
+      {
+        id: string | null
+        name: string
+        level: number | null
+        classes: RemarkClass[]
+        lastPlayedAt: string
+        lastPlayedAtMs: number
+        friends: Set<string>
+      }
+    >()
+
+    for (const friend of Object.values(CHARACTERS)) {
+      const charLog = completions[friend.id]
+      if (!charLog) continue
+      for (const entry of Object.values(charLog)) {
+        if (!entry.players?.length || !entry.history?.length) continue
+        const count = Math.min(entry.players.length, entry.history.length)
+        for (let i = 0; i < count; i += 1) {
+          const party = entry.players[i]
+          const at = entry.history[i]
+          if (!party || !at) continue
+          const atMs = new Date(at).getTime()
+          if (!Number.isFinite(atMs)) continue
+
+          for (const member of party) {
+            if (!member.name?.trim() || remarkKey(member.name) === remarkKey(ANONYMOUS_CHARACTER_NAME)) continue
+            if (member.id && CHARACTERS[member.id]) continue
+            if (FRIEND_BY_CHARACTER.has(member.name.toLowerCase())) continue
+
+            const key = member.id || remarkKey(member.name)
+            const existing = byKey.get(key)
+            if (!existing) {
+              byKey.set(key, {
+                id: member.id || null,
+                name: member.name,
+                level: typeof member.level === 'number' ? member.level : null,
+                classes: Array.isArray(member.classes) ? member.classes : [],
+                lastPlayedAt: at,
+                lastPlayedAtMs: atMs,
+                friends: new Set([friend.player]),
+              })
+            } else {
+              existing.friends.add(friend.player)
+              if (atMs > existing.lastPlayedAtMs) {
+                existing.lastPlayedAt = at
+                existing.lastPlayedAtMs = atMs
+                existing.name = member.name
+                existing.level = typeof member.level === 'number' ? member.level : existing.level
+                existing.classes = Array.isArray(member.classes) && member.classes.length
+                  ? member.classes
+                  : existing.classes
+              }
+            }
+          }
+        }
+      }
+    }
+
+    return [...byKey.values()]
+      .sort((left, right) => right.lastPlayedAtMs - left.lastPlayedAtMs)
+      .slice(0, MAX_RECENT_TEAMMATES)
+      .map((item) => {
+        const candidate =
+          (item.id && charactersById[item.id] ? rowFromCharacter(charactersById[item.id]) : null) ??
+          (item.id ? onlineById.get(item.id) : null) ??
+          onlineByKey.get(remarkKey(item.name)) ??
+          null
+        const live = candidate && !candidate.isAnonymous ? candidate : null
+        const row: LookupRow = live ?? {
+          id: item.id,
+          name: item.name,
+          isAnonymous: false,
+          guild: '',
+          level: item.level,
+          classes: item.classes,
+          isOnline: false,
+          lastSeen: null,
+          friendPlayer: null,
+          groupId: null,
+        }
+        return {
+          row,
+          lastPlayedAt: item.lastPlayedAt,
+          lastPlayedAtMs: item.lastPlayedAtMs,
+          friends: [...item.friends].sort((a, b) => a.localeCompare(b)),
+        }
+      })
+  }, [completions, onlineRows, charactersById])
 
   const markedRows = useMemo(
     () =>
@@ -854,7 +994,7 @@ export default function FindCharacterDialog() {
           {/* Parties with friends: its own column, so it never hides behind the notes. */}
           <Box
             sx={{
-              width: { xs: '100%', sm: 250 },
+              width: { xs: '100%', sm: 270 },
               flexShrink: 0,
               display: 'flex',
               flexDirection: 'column',
@@ -869,10 +1009,13 @@ export default function FindCharacterDialog() {
               <Typography variant="subtitle2">Parties with friends</Typography>
             </Box>
             <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', px: 1.5, pb: 1.5 }}>
-              {rosterLoading ? <CircularProgress size={20} /> : null}
-              {rosterError ? <Alert severity="error">{rosterError}</Alert> : null}
+              <Typography variant="caption" color="text.secondary" sx={{ px: 1, display: 'block', mb: 0.5 }}>
+                Currently in party
+              </Typography>
+              {rosterLoading ? <CircularProgress size={20} sx={{ mx: 1, my: 0.5 }} /> : null}
+              {rosterError ? <Alert severity="error" sx={{ mb: 1 }}>{rosterError}</Alert> : null}
               {!rosterLoading && !partyGroups.length ? (
-                <Typography variant="body2" color="text.secondary">
+                <Typography variant="body2" color="text.secondary" sx={{ px: 1 }}>
                   None of the group is online right now.
                 </Typography>
               ) : null}
@@ -887,6 +1030,45 @@ export default function FindCharacterDialog() {
                   </Box>
                 ))}
               </Stack>
+
+              <Divider sx={{ my: 1.5 }} />
+
+              <Typography variant="caption" color="text.secondary" sx={{ px: 1, display: 'block', mb: 0.5 }}>
+                Recently teamed ({recentTeammates.length})
+              </Typography>
+              {completionsLoading ? <CircularProgress size={20} sx={{ mx: 1, my: 0.5 }} /> : null}
+              {completionsError ? <Alert severity="error" sx={{ mb: 1 }}>{completionsError}</Alert> : null}
+              {!completionsLoading && !completionsError && !recentTeammates.length ? (
+                <Typography variant="body2" color="text.secondary" sx={{ px: 1 }}>
+                  No recent teammates recorded yet.
+                </Typography>
+              ) : null}
+              {recentTeammates.length ? (
+                <List dense disablePadding>
+                  {recentTeammates.map(({ row, lastPlayedAt, friends }) => {
+                    const age = formatAge(lastPlayedAt)
+                    const ageLabel = age === '0m' ? 'just now' : age === '—' ? '—' : `${age} ago`
+                    return (
+                      <Tooltip
+                        key={row.id ?? remarkKey(row.name)}
+                        title={`Last teamed with ${friends.join(', ')} on ${formatLocalDateTime(lastPlayedAt)}`}
+                        placement="right"
+                      >
+                        <Box>
+                          <CharacterRow
+                            row={row}
+                            note={getNote(row.name, row.id)}
+                            selected={selected !== null && remarkKey(selected.name) === remarkKey(row.name)}
+                            showGuild={false}
+                            secondaryText={`with ${friends.join(', ')} · ${ageLabel}`}
+                            onClick={() => openRow(row)}
+                          />
+                        </Box>
+                      </Tooltip>
+                    )
+                  })}
+                </List>
+              ) : null}
             </Box>
           </Box>
 
