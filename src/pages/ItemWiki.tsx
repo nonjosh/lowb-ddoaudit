@@ -706,9 +706,9 @@ export default function ItemWiki() {
                             <col style={{ width: ITEM_TABLE_COLUMN_WIDTHS.augments }} />
                           </colgroup>
                           <TableBody>
-                            {group.items.map((item) => (
+                            {group.items.map((item, index) => (
                               <ItemTableRow
-                                key={`${item.name}-${item.ml}-${item.slot || 'no-slot'}-${item.type || 'no-type'}`}
+                                key={`${item.name}-${item.ml}-${item.slot || 'no-slot'}-${item.type || 'no-type'}-${index}`}
                                 item={item}
                                 searchText={searchText}
                                 setsData={setsData}

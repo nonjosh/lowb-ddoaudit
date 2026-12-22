@@ -2,7 +2,7 @@ import Dexie, { Table } from 'dexie'
 
 export type GearPlannerDatasetKey = 'items' | 'crafting' | 'sets'
 
-export const GEAR_PLANNER_CACHE_VERSION = 1
+export const GEAR_PLANNER_CACHE_VERSION = 2
 
 export interface GearPlannerDatasetRecord<TData = unknown> {
   key: GearPlannerDatasetKey

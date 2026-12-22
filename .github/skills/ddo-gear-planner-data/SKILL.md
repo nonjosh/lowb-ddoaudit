@@ -35,8 +35,9 @@ URLs defined in `src/api/ddoGearPlanner/constants.ts`.
 
 - **Storage**: Dexie IndexedDB (`gearPlannerDb.datasets`)
 - **TTL**: `GEAR_PLANNER_CACHE_TTL_MS` currently keeps datasets fresh for 6 hours
-- **Versioning**: `GEAR_PLANNER_CACHE_VERSION` invalidates older cached records after cache-policy changes
-- **Deduplication**: In-flight requests deduplicated (returns same promise)
+- **Versioning**: `GEAR_PLANNER_CACHE_VERSION` (currently `2`) invalidates older cached records after cache-policy changes
+- **Request deduplication**: In-flight requests deduplicated (returns same promise)
+- **Item deduplication**: `items.ts` deduplicates exact duplicate upstream records via `deduplicateItems()` (canonical field serialization) on both network fetches (`requestItems`) and cached reads (`fetchItemsWithMetadata`) so upstream duplicates (e.g., duplicated Long Bows) collapse to 1 while multi-slot items with different `slot`/`type` are preserved
 - **Fallback**: Stale cache served on network errors
 - **Network fetches**: Dataset requests use `fetch(..., { cache: 'no-cache' })` so revalidation goes back to the upstream GitHub raw source when the app decides to refresh
 

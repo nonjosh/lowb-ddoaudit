@@ -33,6 +33,37 @@ export interface Item {
 
 const DATASET_KEY = 'items'
 
+function stableSerialize(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map((entry) => (entry === undefined ? 'null' : stableSerialize(entry))).join(',')}]`
+  }
+
+  if (value !== null && typeof value === 'object') {
+    const record = value as Record<string, unknown>
+    const entries = Object.keys(record)
+      .sort()
+      .filter((key) => record[key] !== undefined)
+      .map((key) => `${JSON.stringify(key)}:${stableSerialize(record[key])}`)
+    return `{${entries.join(',')}}`
+  }
+
+  return JSON.stringify(value) ?? 'null'
+}
+
+export function deduplicateItems(items: Item[]): Item[] {
+  const seen = new Set<string>()
+  const deduped: Item[] = []
+
+  for (const item of items) {
+    const signature = stableSerialize(item)
+    if (seen.has(signature)) continue
+    seen.add(signature)
+    deduped.push(item)
+  }
+
+  return deduped.length === items.length ? items : deduped
+}
+
 async function requestItems(): Promise<Item[]> {
   const resp = await fetch(ITEMS_JSON_URL, { cache: 'no-cache' })
   if (!resp.ok) {
@@ -40,7 +71,7 @@ async function requestItems(): Promise<Item[]> {
   }
 
   const data = await resp.json()
-  return Array.isArray(data) ? data : []
+  return Array.isArray(data) ? deduplicateItems(data) : []
 }
 
 export async function fetchItems(options?: GearPlannerCacheOptions): Promise<Item[]> {
@@ -49,7 +80,13 @@ export async function fetchItems(options?: GearPlannerCacheOptions): Promise<Ite
 }
 
 export async function fetchItemsWithMetadata(options?: GearPlannerCacheOptions): Promise<GearPlannerCacheResult<Item[]>> {
-  return fetchDatasetWithCache<Item[]>(DATASET_KEY, requestItems, options)
+  const result = await fetchDatasetWithCache<Item[]>(DATASET_KEY, requestItems, options)
+  if (!result.fromCache) return result
+
+  return {
+    ...result,
+    data: deduplicateItems(result.data),
+  }
 }
 
 export async function getItemsCacheMetadata() {
