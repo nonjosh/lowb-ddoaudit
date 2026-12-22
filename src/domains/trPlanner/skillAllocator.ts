@@ -103,7 +103,7 @@ export class SkillAllocationEngine {
     return true
   }
 
-  freePointAt(targetLv: number, maxSkillIdx: number, forbiddenLv = -1): boolean {
+  freePointAt(targetLv: number, targetSkill: number, maxSkillIdx: number, forbiddenLv = -1): boolean {
     if (this.rem[targetLv] > 0) return true
     const L = this.numLevels
     const visited = new Uint8Array(L)
@@ -139,15 +139,57 @@ export class SkillAllocationEngine {
 
     if (foundLv === -1) return false
 
+    // Apply the full path, then validate final cumHalf bounds and targetSkill addability.
+    const moves: Array<[number, number, number]> = []
+    const touchedSkills = new Set<number>()
     let cur = foundLv
     while (cur !== targetLv) {
       const prev = parentLv[cur]
       const s = parentSkill[cur]
       this.applyDelta(prev, s, -1)
       this.applyDelta(cur, s, 1)
+      moves.push([prev, cur, s])
+      touchedSkills.add(s)
       cur = prev
     }
-    return true
+
+    let valid = this.canAddAt(targetSkill, targetLv)
+    if (valid) {
+      const netDelta = new Int16Array(L)
+      for (const k of touchedSkills) {
+        netDelta.fill(0)
+        for (const [prev, next, s] of moves) {
+          if (s !== k) continue
+          const g = this.gain[prev][s]
+          if (next < prev) {
+            for (let t = next; t < prev; t++) netDelta[t] += g
+          } else {
+            for (let t = prev; t < next; t++) netDelta[t] -= g
+          }
+        }
+        for (let t = 0; t < L; t++) {
+          if (netDelta[t] > 0 && this.cumHalf[t][k] > this.capHalf[t][k]) {
+            valid = false
+            break
+          }
+          if (netDelta[t] < 0 && this.cumHalf[t][k] < this.floorHalf[t][k]) {
+            valid = false
+            break
+          }
+        }
+        if (!valid) break
+      }
+    }
+
+    if (valid) return true
+
+    // Undo applied moves in O(k)
+    for (let i = moves.length - 1; i >= 0; i--) {
+      const [prev, next, s] = moves[i]
+      this.applyDelta(next, s, -1)
+      this.applyDelta(prev, s, 1)
+    }
+    return false
   }
 
   addSinglePoint(
@@ -166,7 +208,7 @@ export class SkillAllocationEngine {
     }
     for (const lv of levelOrder) {
       if (lv === forbiddenLv || this.gain[lv][s] !== desiredGain) continue
-      if (this.canAddAt(s, lv) && this.freePointAt(lv, maxSkillIdx, forbiddenLv)) {
+      if (this.canAddAt(s, lv) && this.freePointAt(lv, s, maxSkillIdx, forbiddenLv)) {
         this.applyDelta(lv, s, 1)
         return lv
       }

@@ -43,7 +43,7 @@ Key source files:
 
 - At Character Level `L`: `startingAbility + activeTomeAt(L) + count(levelUpMilestones <= L matching ability)`.
 - **Level-Up Milestones:** Character Levels `4, 8, 12, 16, 20` (+1 to chosen ability each, applied before skills and feats at that level).
-- **Ability Tome Schedule:** `+1/+2` at L1, `+3` at L3, `+4` at L7, `+5` at L11, `+6` at L15, `+7` at L19, `+8` at L22. In `ddoData.ts`, `getAbilityScoreAtLevel` uses `L - 1` tome timing (`0` at L1 creation) for both skill points and feat prerequisites (reflecting DDO's level-up screen).
+- **Ability Tome Schedule:** `+1/+2` at L1, `+3` at L3, `+4` at L7, `+5` at L11, `+6` at L15, `+7` at L19, `+8` at L22. In `ddoData.ts`, `getAbilityScoreAtLevel` uses the in-game U37.1 schedule (`+2` at L1+) for displayed stats and feat prerequisites, while `getActiveTomeBonusForLevelUp` returns `0` at L1 creation and the same-level U37.1 tier at L2+ for skill points.
 
 ## Local Assets
 

@@ -604,18 +604,20 @@ export function getActiveTomeBonusAtLevel(tome: number, charLevel: number): numb
 }
 
 /**
- * Returns the active inherent ability tome bonus during the level-up screen for skill points (L - 1 rule).
- * At level 1 (character creation), tomes do not apply to skill points.
- * At level L >= 2, the tome bonus unlocked at level L - 1 applies to skill points.
+ * Returns the active inherent ability tome bonus during the level-up screen for skill points.
+ * At Lv 1 (character creation), tomes do not apply (`0`).
+ * At Lv `L >= 2`, the U37.1 tome tier active at level `L` applies before skill points
+ * (`+2`@Lv2, `+3`@Lv3, `+4`@Lv7, `+5`@Lv11, `+6`@Lv15, `+7`@Lv19).
  */
 export function getActiveTomeBonusForLevelUp(tome: number, charLevel: number): number {
   if (charLevel <= 1 || tome <= 0) return 0
-  return getActiveTomeBonusAtLevel(tome, charLevel - 1)
+  return getActiveTomeBonusAtLevel(tome, charLevel)
 }
 
 /**
  * Returns the active skill tome bonus (+0..+5) for feat skill prerequisites at `charLevel`.
- * At level 1 (character creation), tomes do not apply.
+ * At Lv 1 (character creation), tomes do not apply (`0`).
+ * At Lv `L >= 2`, the same-level U37.1 tome tier applies, capped at `+5`.
  */
 export function getActiveSkillTomeBonus(skillTome: number, charLevel: number): number {
   if (charLevel <= 1 || skillTome <= 0) return 0

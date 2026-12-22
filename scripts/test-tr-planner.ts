@@ -14,6 +14,8 @@ import {
   RACE_MAP,
   SKILL_MAP,
   getAbilityScoreAtLevel,
+  getActiveSkillTomeBonus,
+  getActiveTomeBonusForLevelUp,
   getBabFromClassCounts,
   getMaxHalfRanksAtLevel,
   getSkillPointsAtLevel,
@@ -172,29 +174,29 @@ function runPhase1Tests() {
   const p1 = CFG_DWARF_1TUMBLE
   const r1 = optimizeTrPlan(p1)
   assertPlanInvariants(p1, r1, 'Dwarf 15/4/1 (1 Tumble)')
-  assert.equal(r1.totalPointsGranted, 142, 'Dwarf 15/4/1 total skill points must be 142')
+  assert.equal(r1.totalPointsGranted, 144, 'Dwarf 15/4/1 total skill points must be 144')
   assert.equal(getAchieved(r1, 'tumble'), 1, 'Dwarf 15/4/1 tumble')
   assert.equal(getAchieved(r1, 'intimidate'), 23, 'Dwarf 15/4/1 intimidate')
   assert.equal(getAchieved(r1, 'search'), 23, 'Dwarf 15/4/1 search')
   assert.equal(getAchieved(r1, 'disable_device'), 23, 'Dwarf 15/4/1 disable_device')
   assert.equal(getAchieved(r1, 'jump'), 11, 'Dwarf 15/4/1 jump')
   assert.equal(getAchieved(r1, 'umd'), 23, 'Dwarf 15/4/1 umd')
-  assert.equal(getAchieved(r1, 'open_lock'), 22, 'Dwarf 15/4/1 open_lock (proven max = 22)')
-  console.log(`PASS Dwarf 15/4/1 (1 Tumble): 23/23/23/11/23/22/1 + ${r1.totalSparePoints} spare (${r1.elapsedMs}ms)`)
+  assert.equal(getAchieved(r1, 'open_lock'), 23, 'Dwarf 15/4/1 open_lock (proven max = 23)')
+  console.log(`PASS Dwarf 15/4/1 (1 Tumble): 23/23/23/11/23/23/1 + ${r1.totalSparePoints} spare (${r1.elapsedMs}ms)`)
 
   // 2. Dwarf 15 Arti / 4 Pal / 1 Wiz (10 Tumble)
   const p2 = CFG_DWARF_10TUMBLE
   const r2 = optimizeTrPlan(p2)
   assertPlanInvariants(p2, r2, 'Dwarf 15/4/1 (10 Tumble)')
-  assert.equal(r2.totalPointsGranted, 142)
+  assert.equal(r2.totalPointsGranted, 144)
   assert.equal(getAchieved(r2, 'intimidate'), 23)
   assert.equal(getAchieved(r2, 'search'), 23)
   assert.equal(getAchieved(r2, 'disable_device'), 23)
   assert.equal(getAchieved(r2, 'jump'), 11)
   assert.equal(getAchieved(r2, 'umd'), 23)
   assert.equal(getAchieved(r2, 'tumble'), 10)
-  assert.equal(getAchieved(r2, 'open_lock'), 6, 'Dwarf 15/4/1 (10 Tumble) open_lock (proven max = 6)')
-  console.log(`PASS Dwarf 15/4/1 (10 Tumble): 23/23/23/11/23/10/6 (${r2.elapsedMs}ms)`)
+  assert.equal(getAchieved(r2, 'open_lock'), 8, 'Dwarf 15/4/1 (10 Tumble) open_lock (proven max = 8)')
+  console.log(`PASS Dwarf 15/4/1 (10 Tumble): 23/23/23/11/23/10/8 (${r2.elapsedMs}ms)`)
 
   // 3. Human 18 Wiz / 2 Rog (bonus skill pts + INT level-ups at 4/8/12/16)
   const p3 = CFG_HUMAN_WIZ_ROG
@@ -740,14 +742,14 @@ function runPhase2Tests() {
   }
   const rMid = optimizeTrPlan(midTrCfg, assignFeatsToSequence)
   assert.equal(rMid.feasible, true, 'Mid-TR Lv 10-20 plan must be feasible')
-  assert.equal(rMid.totalPointsGranted, 85, 'Remaining Lv 10-20 skill points must be 85')
+  assert.equal(rMid.totalPointsGranted, 86, 'Remaining Lv 10-20 skill points must be 86')
   assert.equal(getAchieved(rMid, 'intimidate'), 23, 'Mid-TR Intimidate must reach 23')
   assert.equal(getAchieved(rMid, 'search'), 23, 'Mid-TR Search must reach 23')
   assert.equal(getAchieved(rMid, 'disable_device'), 23, 'Mid-TR Disable Device must reach 23')
   assert.equal(getAchieved(rMid, 'jump'), 11, 'Mid-TR Jump must reach 11')
   assert.equal(getAchieved(rMid, 'umd'), 23, 'Mid-TR UMD must reach 23')
   assert.equal(getAchieved(rMid, 'tumble'), 10, 'Mid-TR Tumble must reach 10')
-  assert.equal(getAchieved(rMid, 'open_lock'), 18, 'Mid-TR Open Lock must reach proven max 18')
+  assert.equal(getAchieved(rMid, 'open_lock'), 19, 'Mid-TR Open Lock must reach proven max 19')
   assert.equal(rMid.rows[8].isCompleted, true, 'Lv 9 row must be marked completed')
   assert.equal(rMid.rows[9].isCompleted, false, 'Lv 10 row must be optimizable')
   const midSwapMap = evaluateClassLevelSwaps(10, rMid, midTrCfg, assignFeatsToSequence)
@@ -760,7 +762,7 @@ function runPhase2Tests() {
     14,
     'currentSkillHalfRanks must round-trip in URL codec',
   )
-  console.log('PASS Phase 2 Mid-TR Resume (Lv 10-20 exact optimum 23/23/23/11/23/10/18, locked prefix, codec)')
+  console.log('PASS Phase 2 Mid-TR Resume (Lv 10-20 exact optimum 23/23/23/11/23/10/19, locked prefix, codec)')
 
   // 13b. Mid-TR Resume with already-taken feats (prereq satisfaction + future-only scheduling)
   const midTrWithFeatsCfg: TrPlannerConfig = {
@@ -1142,7 +1144,7 @@ function runPhase3Tests() {
   assert.equal(str22, 18 + 8 + 5, 'Lv 22 STR: +8 tome active at Lv 22 = 31')
   assert.equal(str36, 18 + 8 + 9, 'Lv 36 STR: 18 base + 8 tome + 9 level-ups (4..36) = 35')
   // Lv 1 feat prerequisite uses +2 tome (11 base STR + 2 tome = 13 -> qualifies for Power Attack at Lv 1),
-  // while Lv 1 skill points still ignore INT tomes (L - 1 rule).
+  // while Lv 1 skill points ignore INT tomes (0 at Lv 1 creation; same-level U37.1 tier at Lv 2+).
   const lv1TomeCfg: TrPlannerConfig = {
     ...epicBuildCfg,
     startingAbilities: { str: 11, dex: 10, con: 10, int: 12, wis: 10, cha: 10 },
@@ -1154,9 +1156,39 @@ function runPhase3Tests() {
   assert.equal(
     getSkillPointsAtLevel(lv1TomeCfg, 'fighter', 1),
     (2 + 1) * 4,
-    'Lv 1 skill points must still ignore INT tome (12 base INT -> +1 mod -> 12 pts for Fighter)',
+    'Lv 1 skill points must ignore INT tome (12 base INT -> +1 mod -> 12 pts for Fighter)',
   )
-  console.log('PASS Phase 3 In-game tome schedule (+2@Lv1, +8@Lv22) & L-1 skill-point split')
+  // Artificer with 12 base INT + +8 tome across U37.1 thresholds (0@Lv1, +2@Lv2, +3@Lv3, +4@Lv7, +5@Lv11, +6@Lv15, +7@Lv19)
+  const artiIntTomeCfg: TrPlannerConfig = {
+    ...DEFAULT_TR_PLANNER_CONFIG,
+    raceId: 'dwarf',
+    startingAbilities: { ...DEFAULT_STARTING_ABILITIES, int: 12 },
+    abilityTomes: { ...DEFAULT_ABILITY_TOMES, int: 8 },
+    levelUpAbilities: makeUniformLevelUps('con'),
+  }
+  assert.equal(getSkillPointsAtLevel(artiIntTomeCfg, 'artificer', 1), 20, 'Arti Lv 1: (4 + 1) * 4 = 20 (0 tome)')
+  assert.equal(getSkillPointsAtLevel(artiIntTomeCfg, 'artificer', 2), 6, 'Arti Lv 2: 4 + 2 = 6 (+2 tome)')
+  assert.equal(getSkillPointsAtLevel(artiIntTomeCfg, 'artificer', 3), 6, 'Arti Lv 3: 4 + 2 = 6 (+3 tome)')
+  assert.equal(getSkillPointsAtLevel(artiIntTomeCfg, 'artificer', 7), 7, 'Arti Lv 7: 4 + 3 = 7 (+4 tome)')
+  assert.equal(getSkillPointsAtLevel(artiIntTomeCfg, 'artificer', 11), 7, 'Arti Lv 11: 4 + 3 = 7 (+5 tome)')
+  assert.equal(getSkillPointsAtLevel(artiIntTomeCfg, 'artificer', 14), 7, 'Arti Lv 14: 4 + 3 = 7 (+5 tome)')
+  assert.equal(getSkillPointsAtLevel(artiIntTomeCfg, 'artificer', 15), 8, 'Arti Lv 15: 4 + 4 = 8 (+6 tome)')
+  assert.equal(getSkillPointsAtLevel(artiIntTomeCfg, 'artificer', 16), 8, 'Arti Lv 16: 4 + 4 = 8 (+6 tome)')
+  assert.equal(getSkillPointsAtLevel(artiIntTomeCfg, 'artificer', 19), 8, 'Arti Lv 19: 4 + 4 = 8 (+7 tome)')
+  // Direct unit assertions for getActiveTomeBonusForLevelUp & getActiveSkillTomeBonus
+  assert.equal(getActiveTomeBonusForLevelUp(8, 1), 0, 'getActiveTomeBonusForLevelUp(8, 1) === 0')
+  assert.equal(getActiveTomeBonusForLevelUp(8, 2), 2, 'getActiveTomeBonusForLevelUp(8, 2) === 2')
+  assert.equal(getActiveTomeBonusForLevelUp(8, 3), 3, 'getActiveTomeBonusForLevelUp(8, 3) === 3')
+  assert.equal(getActiveTomeBonusForLevelUp(8, 7), 4, 'getActiveTomeBonusForLevelUp(8, 7) === 4')
+  assert.equal(getActiveTomeBonusForLevelUp(8, 11), 5, 'getActiveTomeBonusForLevelUp(8, 11) === 5')
+  assert.equal(getActiveTomeBonusForLevelUp(8, 15), 6, 'getActiveTomeBonusForLevelUp(8, 15) === 6')
+  assert.equal(getActiveTomeBonusForLevelUp(8, 19), 7, 'getActiveTomeBonusForLevelUp(8, 19) === 7')
+  assert.equal(getActiveSkillTomeBonus(5, 1), 0, 'getActiveSkillTomeBonus(5, 1) === 0')
+  assert.equal(getActiveSkillTomeBonus(5, 2), 2, 'getActiveSkillTomeBonus(5, 2) === 2')
+  assert.equal(getActiveSkillTomeBonus(5, 3), 3, 'getActiveSkillTomeBonus(5, 3) === 3')
+  assert.equal(getActiveSkillTomeBonus(5, 7), 4, 'getActiveSkillTomeBonus(5, 7) === 4')
+  assert.equal(getActiveSkillTomeBonus(5, 11), 5, 'getActiveSkillTomeBonus(5, 11) === 5')
+  console.log('PASS Phase 3 In-game tome schedule (+2@Lv1, +8@Lv22) & Lv 2+ U37.1 skill-point timing')
 
   // 6. Codec round-trip & stale includeEpicLevels:false migration
   const pinnedEpicCfg: TrPlannerConfig = {

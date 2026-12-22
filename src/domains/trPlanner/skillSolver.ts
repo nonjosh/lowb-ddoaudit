@@ -193,7 +193,12 @@ export function allocateSkillsForSequence(
    * Attempts to free 1 skill point at `targetLv` by finding a shortest same-gain
    * augmenting path of skill-point shifts to some level with `rem[v] > 0`.
    */
-  const freePointAt = (targetLv: number, maxSkillIdx: number, forbiddenLv = -1): boolean => {
+  const freePointAt = (
+    targetLv: number,
+    targetSkill: number,
+    maxSkillIdx: number,
+    forbiddenLv = -1,
+  ): boolean => {
     if (rem[targetLv] > 0) return true
     const visited = new Uint8Array(20)
     const parentLv = new Int8Array(20).fill(-1)
@@ -229,16 +234,59 @@ export function allocateSkillsForSequence(
 
     if (foundLv === -1) return false
 
-    // Apply moves along the path from targetLv -> ... -> foundLv
+    // Apply the full path, then validate final cumHalf bounds and targetSkill addability.
+    // Checking final bounds (rather than step-by-step in reverse order) avoids false rejections
+    // on valid multi-hop paths where the same skill appears with opposing shifts.
+    const moves: Array<[number, number, number]> = []
+    const touchedSkills = new Set<number>()
     let cur = foundLv
     while (cur !== targetLv) {
       const prev = parentLv[cur]
       const s = parentSkill[cur]
       applyDelta(prev, s, -1)
       applyDelta(cur, s, 1)
+      moves.push([prev, cur, s])
+      touchedSkills.add(s)
       cur = prev
     }
-    return true
+
+    let valid = canAddAt(targetSkill, targetLv)
+    if (valid) {
+      const netDelta = new Int16Array(20)
+      for (const k of touchedSkills) {
+        netDelta.fill(0)
+        for (const [prev, next, s] of moves) {
+          if (s !== k) continue
+          const g = gain[prev][s]
+          if (next < prev) {
+            for (let t = next; t < prev; t++) netDelta[t] += g
+          } else {
+            for (let t = prev; t < next; t++) netDelta[t] -= g
+          }
+        }
+        for (let t = 0; t < 20; t++) {
+          if (netDelta[t] > 0 && cumHalf[t][k] > capHalf[t][k]) {
+            valid = false
+            break
+          }
+          if (netDelta[t] < 0 && cumHalf[t][k] < floorHalf[t][k]) {
+            valid = false
+            break
+          }
+        }
+        if (!valid) break
+      }
+    }
+
+    if (valid) return true
+
+    // Undo applied moves in O(k)
+    for (let i = moves.length - 1; i >= 0; i--) {
+      const [prev, next, s] = moves[i]
+      applyDelta(next, s, -1)
+      applyDelta(prev, s, 1)
+    }
+    return false
   }
 
   /**
@@ -288,7 +336,7 @@ export function allocateSkillsForSequence(
     // Pass 2: same-gain augmenting path
     for (const lv of order) {
       if (lv === forbiddenLv) continue
-      if (canAddAt(s, lv) && freePointAt(lv, maxSkillIdx, forbiddenLv)) {
+      if (canAddAt(s, lv) && freePointAt(lv, s, maxSkillIdx, forbiddenLv)) {
         applyDelta(lv, s, 1)
         return lv
       }

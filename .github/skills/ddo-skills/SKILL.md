@@ -23,8 +23,8 @@ Key source files:
 
 - **Ability Tome Schedule (+0 to +8):**
   - In-game unlock ML (`getActiveTomeBonusAtLevel`, used for displayed character-sheet stats & feat prerequisites): `+1/+2` at L1, `+3` at L3, `+4` at L7, `+5` at L11, `+6` at L15, `+7` at L19, `+8` at L22.
-  - Because skill points are computed from your INT *before* finishing the new level and are **not retroactive**, `getActiveTomeBonusForLevelUp` applies `L - 1` timing strictly to skill points:
-    - `+0` at L1, `+2` at L2, `+3` at L4, `+4` at L8, `+5` at L12, `+6` at L16, `+7` at L20.
+  - Because skill points are **not retroactive** and tomes do not apply at Level 1 character creation, `getActiveTomeBonusForLevelUp` returns `0` at L1 and the same-level U37.1 tome tier at L2+ (applied before skill points):
+    - `+0` at L1, `+2` at L2, `+3` at L3, `+4` at L7, `+5` at L11, `+6` at L15, `+7` at L19.
 - **Level-Up Ability Increases (L4, L8, L12, L16, L20):** Applied **before** skill point calculation on that same level.
 
 ## Class vs Cross-Class Costs & Half-Rank Caps
@@ -37,7 +37,7 @@ Key source files:
 - **Rank Cap at Level `L`:**
   - If **any** class taken in `1..L` has the skill as a class skill: `2 × (L + 3)` half-ranks (`L + 3` ranks; max `23` at L20).
   - Otherwise (always cross-class so far): `L + 3` half-ranks (`(L + 3) / 2` ranks; effective integer rank `Math.floor(halfRanks / 2)`, max `11` at L20).
-- **Skill Tomes:** Apply using `L - 1` timing (`getActiveSkillTomeBonus`) for feat skill-rank prerequisites, separate from invested ranks.
+- **Skill Tomes:** Apply using `getActiveSkillTomeBonus` (`0` at L1 creation, same-level U37.1 tier at L2+, capped at `+5`) for feat skill-rank prerequisites, separate from invested ranks.
 - **Tumble Natural-Rank Breakpoints:**
   - `1` natural rank: unlocks tumbling (trained-only skill).
   - `10` natural ranks: grants `+1` Tumble charge (must be physically trained during heroic leveling; items/enhancements/spells do not count).

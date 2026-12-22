@@ -439,7 +439,7 @@ DDO game mechanics are documented as Copilot agent skills that are automatically
 | `ddo-adventure-log`         | Completion inference, poller rules, Firestore schema    | `server/`, `src/pages/AdventureLog.tsx`      |
 | `ddo-gear-planner-data`     | Gear Planner JSON data source, caching                  | `src/api/ddoGearPlanner/`                    |
 | `ddo-character-build`       | Races, Iconics, class/archetype splits, alignment, BAB  | `src/domains/trPlanner/ddoData.ts`           |
-| `ddo-skills`                | Skill point formulas, tome `L-1` timing, half-rank caps | `src/domains/trPlanner/ddoData.ts`, `skillSolver.ts` |
+| `ddo-skills`                | Skill point formulas, tome timing, half-rank caps       | `src/domains/trPlanner/ddoData.ts`, `skillSolver.ts` |
 | `ddo-feats`                 | Heroic feat slots, prereq chains, anti-requisites       | `src/domains/trPlanner/featData.ts`, `featSolver.ts` |
 | `ddo-tr-planner`            | TR Planner solver, drag-and-drop evaluators & UI        | `src/domains/trPlanner/`, `src/pages/TrPlanner.tsx` |
 | `ddo-wiki`                  | DDO Wiki URL patterns, linking conventions              | `src/components/shared/DdoWikiLink.tsx`      |

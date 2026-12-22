@@ -7,7 +7,7 @@ description: Architecture and solver mechanics for the Heroic 1-20 TR Leveling P
 
 For underlying DDO game rules, see the domain skills:
 - `ddo-character-build` — races, Iconics, class/archetype splits, alignment, BAB, ability progression
-- `ddo-skills` — skill point formulas, tome `L-1` timing, half-rank caps, trap-skill lock
+- `ddo-skills` — skill point formulas, tome timing (`0` at L1, U37.1 at L2+), half-rank caps, trap-skill lock
 - `ddo-feats` — heroic feat slots, bonus pools, prerequisite chains, anti-requisites
 
 ## Key Source Files

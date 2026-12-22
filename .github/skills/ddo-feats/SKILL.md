@@ -25,7 +25,7 @@ Key source files:
 
 ## Prerequisites & Ordering
 
-- **Ability Score Prerequisites:** Use base + active ability tome (`L - 1` timing, `0` at L1) + level-up increases (`4/8/12/16/20`).
+- **Ability Score Prerequisites:** Use base + active ability tome (in-game U37.1 schedule: `+2` at L1+, `+3` at L3+, `+4` at L7+, `+5` at L11+, `+6` at L15+, `+7` at L19+, `+8` at L22+) + level-up increases (`4/8/12/16/20`).
 - **BAB Prerequisites:** Checked against cumulative multiclass BAB at the slot's character level (e.g. `Improved Critical` BAB +8, `Shield Deflection` BAB +8, `Greater Two Handed Fighting` BAB +11, `Greater Shield Mastery` BAB +13).
 - **Transitive Prerequisite Chains:** A prerequisite feat must be taken in an earlier slot (`slotOrder = level * 10 + slotIndex`) than any feat depending on it (`getPrerequisiteChain` returns ancestors root-first).
 - **Skill-Gated Feats:** Single Weapon Fighting (`Balance 2`), Improved SWF (`BAB +6, Balance 4`), and Greater SWF (`BAB +11, Balance 7`) emit level-specific `SkillFloor` constraints into the skill allocator.
@@ -48,6 +48,6 @@ Key source files:
 - **Epic Destiny Feat slots (5):** Lv `22, 25, 28, 31, 34` (`pool: 'epic_destiny'`). Accept Epic Destiny feats (plus `Toughness`).
 - **Legendary Feat slot (1):** Lv `30` (`pool: 'legendary'`), granted alongside the Lv 30 Epic Feat slot. Only accepts `Scion of ...` feats.
 - **Epic BAB:** `+1` at Lv `21, 23, 25, 27, 29` (+5 max); `+0` at Legendary Lv `31–36`.
-- **Ability increases & tomes:** `+1` at Lv `24, 28, 32, 36`. Ability tomes follow the in-game U37.1 schedule (`+2` at Lv 1+, `+3` at Lv 3+, `+4` at Lv 7+, `+5` at Lv 11+, `+6` at Lv 15+, `+7` at Lv 19+, `+8` at Lv 22+) for displayed stats and feat prerequisites (while skill points keep `L - 1` timing).
+- **Ability increases & tomes:** `+1` at Lv `24, 28, 32, 36`. Ability tomes follow the in-game U37.1 schedule (`+2` at Lv 1+, `+3` at Lv 3+, `+4` at Lv 7+, `+5` at Lv 11+, `+6` at Lv 15+, `+7` at Lv 19+, `+8` at Lv 22+) for displayed stats and feat prerequisites (while skill points ignore tomes at Lv 1 creation and use the same-level U37.1 tier at Lv 2+).
 - **Anti-requisites & OR-prereqs:** Some Epic/Destiny feats enforce `antiPrereqFeatIds` (e.g. `Two Weapon Specialty` cannot be taken with `Two Weapon Fighting`) or `prereqAnyFeats` / `prereqOrRaces` (e.g. `Scion of the Feywild` or `Elven` / `Construct Exemplar`).
 - **Catalog:** `src/domains/trPlanner/epicFeatData.ts` (`DDO_EPIC_FEATS`, `DDO_EPIC_DESTINY_FEATS`, `DDO_LEGENDARY_FEATS`), merged into `DDO_ALL_FEATS` in `src/domains/trPlanner/featData.ts`.
