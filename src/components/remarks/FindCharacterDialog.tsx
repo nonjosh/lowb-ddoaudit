@@ -29,6 +29,7 @@ import {
 import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { CompletionMap, fetchCompletions } from '@/api/adventureLog'
+import { ADVENTURE_LOG_PASSWORD_HINT } from '@/api/adventureLog/constants'
 import {
   ServerCharacter,
   fetchServerCharacterByName,
@@ -945,7 +946,7 @@ export default function FindCharacterDialog() {
         <DialogContent dividers>
           <Stack spacing={2} sx={{ py: 1, maxWidth: 420 }}>
             <Alert severity="info">
-              Notes are shared with everyone who has the password — the same one as the adventure log.
+              Notes are shared with everyone who has the password. {ADVENTURE_LOG_PASSWORD_HINT}
             </Alert>
             <TextField
               type="password"

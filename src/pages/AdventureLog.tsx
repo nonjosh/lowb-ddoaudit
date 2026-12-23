@@ -58,7 +58,10 @@ import {
   type PartyMember,
   type ReincarnationMap,
 } from '@/api/adventureLog'
-import { ADVENTURE_LOG_PASSWORD_STORAGE_KEY } from '@/api/adventureLog/constants'
+import {
+  ADVENTURE_LOG_PASSWORD_HINT,
+  ADVENTURE_LOG_PASSWORD_STORAGE_KEY,
+} from '@/api/adventureLog/constants'
 import { fetchCharactersByIds, fetchQuestsById, formatLocalDate, formatLocalDateTime, type CharacterData, type Quest } from '@/api/ddoAudit'
 import HidePacksDialog from '@/components/adventureLog/HidePacksDialog'
 import ClassDisplay from '@/components/shared/ClassDisplay'
@@ -1703,7 +1706,7 @@ export default function AdventureLog() {
         <DialogTitle>Write password</DialogTitle>
         <DialogContent>
           <Typography variant="body2" sx={{ mb: 2 }}>
-            Hint: the guild name, four lowercase letters. It is remembered in this browser, so you only enter it once.
+            {ADVENTURE_LOG_PASSWORD_HINT}
           </Typography>
           <TextField
             autoFocus

@@ -10,3 +10,6 @@ const envBaseUrl = (import.meta.env as Record<string, string | undefined>).VITE_
 export const ADVENTURE_LOG_API_URL = (envBaseUrl || DEFAULT_BASE_URL).replace(/\/+$/, '')
 
 export const ADVENTURE_LOG_PASSWORD_STORAGE_KEY = 'lowb-adventure-log-password'
+
+export const ADVENTURE_LOG_PASSWORD_HINT =
+  'Hint: the guild name, four lowercase letters. It is remembered in this browser, so you only enter it once.'
